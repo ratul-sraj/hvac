@@ -30,10 +30,13 @@ export AWS_DEFAULT_REGION="$AWS_REGION"
 
 # GitHub repository that is allowed to deploy (used by the OIDC role).
 GITHUB_REPO="${GITHUB_REPO:-ratul-sraj/hvac}"
-# `sub` condition for the OIDC trust policy: repo:<owner>/<name>:<ref-or-environment>
-# "*" here means "any branch, tag, environment or PR of THIS repository" —
-# never a wildcard over repositories (see infra/oidc-github-role.sh).
-GITHUB_SUB="${GITHUB_SUB:-repo:${GITHUB_REPO}:ref:refs/heads/main}"
+# GitHub includes immutable owner and repository IDs in this repo's OIDC subject.
+# Keep the main branch restriction and respect explicit overrides for other deployments.
+if [ "$GITHUB_REPO" = "ratul-sraj/hvac" ]; then
+  GITHUB_SUB="${GITHUB_SUB:-repo:ratul-sraj@71872576/hvac@1383702782:ref:refs/heads/main}"
+else
+  GITHUB_SUB="${GITHUB_SUB:-repo:${GITHUB_REPO}:ref:refs/heads/main}"
+fi
 GITHUB_PAGES_HOST="${GITHUB_PAGES_HOST:-$(printf '%s' "$GITHUB_REPO" | cut -d/ -f1).github.io}"
 
 # Origin access controls and the edge security-headers policy. The TWO OACs are different TYPES and
