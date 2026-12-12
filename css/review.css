@@ -1,0 +1,54 @@
+@media screen {
+  :root {
+    --bg:#f4f7fa;
+    --ink:#102e43;
+    --ink-soft:#496174;
+    --accent:#006f68;
+    --accent-dark:#00544f;
+    --accent-soft:#e0f3ef;
+    --line:#d7e2e8;
+    --radius:12px;
+    --shadow:0 4px 16px #17385108;
+  }
+  .site-nav .wrap, .hero .wrap, .section .wrap {max-width:1160px}
+  .brand .brand-sub,.app-nav-brand .brand-sub {display:none}
+  .brand,.app-nav-brand {font-size:23px;letter-spacing:-.7px}
+  .hero {background:linear-gradient(110deg,#fff 20%,#eaf4f5);padding:68px 0}
+  .hero .hero-grid {display:grid;grid-template-columns:1.05fr 1fr;gap:6%;align-items:center}
+  .eyebrow {color:var(--accent);font-size:12px;letter-spacing:1.6px;font-weight:750;text-transform:uppercase}
+  .hero h1 {font-size:clamp(42px,5vw,72px);letter-spacing:-.052em;line-height:1.05;margin:18px 0 22px}
+  .hero .lead {font-size:18px;line-height:1.6;max-width:49ch;color:var(--ink-soft)}
+  .hero .hero-cta {display:flex;gap:12px;flex-wrap:wrap;margin:26px 0 0}
+  .hero .btn {padding:13px 20px;font-size:16px;border-radius:9px}
+  .formats {font-size:14px;color:var(--ink-soft);margin:18px 0 0}
+  .drawing {margin:0;background:white;border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 40px #193d5414;overflow:hidden}
+  .drawing svg {display:block;width:100%;background:#f6fafc}
+  .drawing figcaption,.estimate {display:flex;align-items:center;justify-content:space-between;padding:16px 22px;font-weight:650}
+  .drawing small {font-weight:500;color:var(--ink-soft)}
+  .estimate {background:#12354a;color:white;font-size:14px}
+  .estimate b {font-size:24px;color:#89ebd7}
+  .section {padding:44px 0}
+  .section h2 {font-size:30px;letter-spacing:-1px}
+  .steps > li {padding:24px;border-radius:14px}
+  .steps > li::before {position:static;display:inline-grid;place-items:center;margin-bottom:15px}
+  .steps h3 {font-size:19px;margin-bottom:8px}
+  .app-header {background:white;padding:24px 0}
+  .header-inner {align-items:center}
+  .app-header h1 {font-size:28px;letter-spacing:-.8px}
+  .quick-start {padding:20px;gap:12px;background:var(--accent-soft);border:1px solid #abd6ce}
+  .quick-start button {min-height:44px}
+  .card {border-radius:14px}
+  :is(a,button,input,select):focus-visible {outline:3px solid #387fd1;outline-offset:3px}
+}
+@media screen and (max-width:850px) {
+  .hero .hero-grid {grid-template-columns:1fr;gap:32px;max-width:610px}
+  .hero {padding:36px 0}
+  .hero .lead {font-size:16px}
+  .drawing figcaption,.estimate {padding:12px 15px}
+  .steps {grid-template-columns:1fr}
+}
+@media screen and (max-width:520px) {
+  .hero .btn,.quick-start button {width:100%;justify-content:center}
+  .formats {font-size:13px}
+  .app-header h1 {font-size:24px}
+}

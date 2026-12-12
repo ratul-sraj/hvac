@@ -38,6 +38,7 @@
   /* The one plain line saying what the SHEET's units are (js/unitdetect.js), beside the plan panel. */
   .unit-detect { margin: 8px 0 0; }
 </style>
+<link rel="stylesheet" href="css/review.css">
 </head>
 <body>
 
@@ -82,14 +83,11 @@
     <header class="app-header">
   <div class="wrap header-inner">
     <div>
-      <h1>LoadLens — cooling load from a floor plan PDF</h1>
-      <p class="tagline">
-        <strong>How to use:</strong> upload a floor plan PDF &rarr; check the rooms we found &rarr;
-        read total TR, L/s and download or print the report. All calculation happens inside your browser.
-      </p>
+      <h1>Cooling load calculator</h1>
+      <p class="tagline">Add a plan, check the rooms and export your estimate.</p>
     </div>
     <div class="header-actions">
-      <button type="button" id="btnPrint" class="btn btn-ghost">Print / Save PDF report</button>
+      <button type="button" id="btnPrint" class="btn btn-ghost">Print / Save PDF</button>
       <button type="button" id="btnCsv" class="btn btn-ghost">Download CSV</button>
     </div>
   </div>
@@ -104,7 +102,7 @@
        empty (js/app.js, renderTable). -->
   <div id="quickStart" class="quick-start" role="group" aria-label="Start here">
     <span class="qs-label">Start here</span>
-    <button type="button" id="qsUpload" class="btn">Upload a PDF or schedule</button>
+    <button type="button" id="qsUpload" class="btn">Upload PDF or schedule</button>
     <button type="button" id="qsSample" class="btn btn-ghost">Try sample drawing</button>
     <button type="button" id="qsHouse" class="btn btn-ghost">Try a house plan</button>
   </div>

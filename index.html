@@ -27,6 +27,7 @@
   "logo": "https://loadlens.net/favicon.svg"
 }
 </script>
+<link rel="stylesheet" href="css/review.css">
 </head>
 <body>
 
@@ -54,106 +55,54 @@
 
   <!-- ---------------- hero ---------------- -->
   <section class="hero">
-    <div class="wrap hero-grid">
-      <div>
-        <h1>Read a floor plan PDF, get the <span class="hl">room-wise cooling load</span></h1>
-        <p class="lead">
-          <strong>LoadLens</strong> turns a floor plan PDF or a room schedule into the cooling load
-          <strong>room by room</strong> &mdash; <strong>TR</strong>, <strong>L/s</strong> and watts, read from
-          the room names and areas already written in your drawing. No CAD, no spreadsheet, no sign-up.
-        </p>
-        <div class="hero-cta">
-          <a class="btn btn-lg" id="hero-cta"
-            href="app.html?go=1&amp;utm_source=site&amp;utm_medium=hero&amp;utm_campaign=landing-sample">Open the calculator</a>
-          <a class="btn btn-lg btn-ghost" href="case-study.html">See a real result first</a>
-        </div>
-        <p class="hero-note">
-          <strong>No drawing to hand?</strong> The button above opens a real plan with its rooms and its
-          load <em>already worked out</em> &mdash; nothing to set up, no button to hunt for. The
-          <em>Start here</em> bar inside the calculator is for your own PDF. Nothing to install, nothing
-          to sign up for.
-        </p>
-        <p class="hero-note">
-          Your drawing is never sent to a third party &mdash; on loadlens.net it is posted to this site's own
-          server so it can be read faster, and it is not stored. Or run <code>npm start</code> and use it
-          entirely offline.
-        </p>
-        <ul class="badges">
-          <li><strong>Free</strong> &middot; no sign-up</li>
-          <li>TR &middot; L/s &middot; per-room W</li>
-          <li>Editable room table</li>
-          <li>CSV + printable report</li>
-          <li>Works offline</li>
-        </ul>
+  <div class="wrap hero-grid">
+    <div>
+      <div class="eyebrow">HVAC · Cooling load calculator</div>
+      <h1>Cooling loads,<br><span class="hl">room by room.</span></h1>
+      <p class="lead">Turn a floor plan or room schedule into a cooling load estimate. Check each room, adjust assumptions and export your report.</p>
+      <div class="hero-cta">
+        <a class="btn btn-lg" id="hero-cta" href="app.html">Open calculator &nbsp; →</a>
+        <a class="btn btn-lg btn-ghost" href="app.html?go=1">Try a sample plan</a>
       </div>
-
-      <div class="hero-figure" aria-hidden="true">
-        <p class="fig-title">Drawing &rarr; rooms &rarr; tonnes</p>
-        <svg viewBox="0 0 360 210" role="img" aria-label="Floor plan rooms on the left, load bars on the right">
-          <!-- floor plan -->
-          <rect x="6" y="18" width="150" height="174" rx="4" fill="none" stroke="#b9c6d4" stroke-width="2"/>
-          <line x1="106" y1="18" x2="106" y2="112" stroke="#b9c6d4" stroke-width="2"/>
-          <line x1="6" y1="112" x2="156" y2="112" stroke="#b9c6d4" stroke-width="2"/>
-          <line x1="46" y1="112" x2="46" y2="192" stroke="#b9c6d4" stroke-width="2"/>
-          <rect x="12" y="26" width="88" height="20" rx="3" fill="#e8f1fa"/>
-          <rect x="12" y="52" width="88" height="20" rx="3" fill="#e8f1fa"/>
-          <rect x="12" y="78" width="88" height="20" rx="3" fill="#e8f1fa"/>
-          <rect x="112" y="26" width="38" height="20" rx="3" fill="#eef3f8"/>
-          <rect x="12" y="120" width="28" height="20" rx="3" fill="#e8f1fa"/>
-          <rect x="52" y="120" width="98" height="20" rx="3" fill="#eef3f8"/>
-          <rect x="12" y="146" width="138" height="20" rx="3" fill="#e8f1fa"/>
-          <!-- arrow -->
-          <path d="M168 105h24" stroke="#1b5e9c" stroke-width="2"/>
-          <path d="M192 105l-7-4v8z" fill="#1b5e9c"/>
-          <!-- load bars -->
-          <rect x="206" y="44" width="86" height="14" rx="3" fill="#2c7fb8"/>
-          <rect x="206" y="78" width="118" height="14" rx="3" fill="#2c7fb8"/>
-          <rect x="206" y="112" width="62" height="14" rx="3" fill="#2c7fb8"/>
-          <rect x="206" y="146" width="40" height="14" rx="3" fill="#41ab5d"/>
-          <rect x="206" y="170" width="134" height="14" rx="3" fill="#8c6bb1"/>
-          <line x1="230" y1="30" x2="230" y2="192" stroke="#d3dbe4" stroke-width="1"/>
-        </svg>
-        <div class="fig-legend">
-          <span><i class="swatch" style="background:#2c7fb8"></i>Room sensible</span>
-          <span><i class="swatch" style="background:#41ab5d"></i>Latent</span>
-          <span><i class="swatch" style="background:#8c6bb1"></i>Fresh air + safety</span>
-        </div>
-      </div>
+      <p class="formats">Free · No sign-up · PDF, CSV, TSV and XLSX</p>
     </div>
-  </section>
+    <figure class="drawing">
+      <figcaption>Office floor <small>Illustrative estimate</small></figcaption>
+      <svg viewBox="0 0 440 242" role="img" aria-label="Example office floor plan showing estimated loads for four rooms">
+        <defs><pattern id="grid" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M14 0H0V14" fill="none" stroke="#d9e5eb"/></pattern></defs>
+        <rect width="440" height="242" fill="url(#grid)"/>
+        <path fill="#b3dedb" d="M32 26H243V154H32Z"/>
+        <path fill="#c9def6" d="M243 26H408V121H243Z"/>
+        <path fill="#dfeafa" d="M243 121H408V216H243Z"/>
+        <path fill="#e0f2ef" d="M32 154H243V216H32Z"/>
+        <g fill="none" stroke="#193d54">
+          <path stroke-width="5" d="M184 216H32V26H408V216H215"/>
+          <path stroke-width="3" d="M32 154H64M94 154H243M243 26V76M243 106V168M243 198V216M243 121H408"/>
+          <path d="M64 154v-30a30 30 0 0 1 30 30M243 76h30a30 30 0 0 1-30 30M243 168h30a30 30 0 0 1-30 30M184 216v-31a31 31 0 0 1 31 31"/>
+          <path stroke="#fff" stroke-width="3" d="M64 26h135M287 26h80M408 142v50M32 52v70"/>
+        </g>
+        <text x="137" y="85" text-anchor="middle" fill="#15364e" font-size="13">Open office<tspan x="137" dy="19" font-weight="700">2.40 TR</tspan></text>
+<text x="330" y="69" text-anchor="middle" fill="#15364e" font-size="13">Meeting<tspan x="330" dy="19" font-weight="700">1.20 TR</tspan></text>
+<text x="330" y="165" text-anchor="middle" fill="#15364e" font-size="13">Office<tspan x="330" dy="19" font-weight="700">0.80 TR</tspan></text>
+<text x="107" y="181" text-anchor="middle" fill="#15364e" font-size="13">Lobby<tspan x="107" dy="19" font-weight="700">0.60 TR</tspan></text>
+      </svg>
+      <div class="estimate"><span>4 rooms · Total load</span><b>5.00 TR</b></div>
+    </figure>
+  </div>
+</section>
 
   <!-- ---------------- how it works ---------------- -->
   <section class="section" id="how">
     <div class="wrap">
       <div class="section-head prose">
-        <h2>How it works &mdash; three steps</h2>
-        <p class="muted">From the drawing to a number you can put in a report, in a few minutes.</p>
+        <h2>How it works</h2>
       </div>
       <ol class="steps">
-        <li>
-          <h3>Upload the floor plan PDF</h3>
-          <p>
-            Drop one or many PDFs, a scanned sheet, or your room schedule (.csv / .tsv / .xlsx). LoadLens
-                        reads the text layer and pulls out the room name, number, level and area it finds. It works in
-                        your browser &mdash; no upload to a third party.
-          </p>
-        </li>
-        <li>
-          <h3>Check the rooms it found</h3>
-          <p>
-            Every room appears in an editable table. Fix a name, type the real area, set the orientation,
-            tick <em>Roof</em> for the top floor and untick anything that is not air conditioned.
-            Toilets, staircases and shafts are excluded for you.
-          </p>
-        </li>
-        <li>
-          <h3>Read TR / L/s and export</h3>
-          <p>
-            The summary shows total tonnes of refrigeration, supply air L/s, fresh-air L/s and ft&sup2;/TR,
-            plus a per-room breakdown and per-level subtotals. Download the CSV or print the report to PDF.
-          </p>
-        </li>
+        <li><h3>Add your plan</h3><p>Upload a PDF, scan or room schedule to extract room names and areas.</p></li>
+        <li><h3>Review the rooms</h3><p>Check areas, orientation and roof exposure. Exclude spaces without air conditioning.</p></li>
+        <li><h3>Export your estimate</h3><p>Review loads in TR and watts and airflow in L/s. Download a CSV or print a PDF.</p></li>
       </ol>
+      <p class="formats">On loadlens.net, our server reads your drawing without storing it. You can also run LoadLens locally offline. <a href="case-study.html">View a case study →</a></p>
     </div>
   </section>
 
@@ -316,7 +265,7 @@
   for (var j = 0; j < links.length; j++) {
     var href = links[j].getAttribute('href');
     if (!href || !/(^|\/)app\.html([?#]|$)/.test(href)) continue;
-    links[j].setAttribute('href', href.split('#')[0].split('?')[0] + '?' + qs);
+    links[j].setAttribute('href', href.split('#')[0].split('?')[0] + (href.includes('go=1') ? '?go=1&' : '?') + qs);
   }
 })();
 </script>
