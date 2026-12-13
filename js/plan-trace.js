@@ -135,6 +135,11 @@ function placePlanProgress() {
  * the total is genuinely unknown it is INDETERMINATE — no aria-valuenow, no fake percentage, just
  * "Working...". */
 function planProgressShow(label) {
+  if (typeof window !== 'undefined' && typeof window.__homeDemoProgress === 'function') {
+    const stage = /fill|area/i.test(label || '') ? 'Measuring room areas…'
+      : /trac/i.test(label || '') ? 'Tracing room outlines…' : 'Setting up the sample plan…';
+    window.__homeDemoProgress(stage, null, label || 'Working with the drawing…');
+  }
   const b = el.planProgress;
   if (!b) return;
   b.dataset.active = '1';
@@ -152,6 +157,14 @@ function planProgressShow(label) {
 /** Show progress against a KNOWN total: the aria-* values carry the real counts and the fill width is
  *  the same fraction. `label` is the plain sentence naming the operation and the count. */
 function planProgressCount(done, total, label) {
+  if (typeof window !== 'undefined' && typeof window.__homeDemoProgress === 'function') {
+    const t = Math.max(1, Number(total) || 0);
+    const n = Math.max(0, Math.min(t, Number(done) || 0));
+    const text = String(label || 'Working with the drawing…');
+    const stage = /fill|area/i.test(text) ? 'Measuring room areas…'
+      : /trac/i.test(text) ? 'Tracing room outlines…' : 'Setting up the sample plan…';
+    window.__homeDemoProgress(stage, 100 * n / t, text);
+  }
   const b = el.planProgress;
   if (!b || b.dataset.active !== '1') return;
   const t = Math.max(1, Number(total) || 0);
@@ -166,6 +179,12 @@ function planProgressCount(done, total, label) {
 
 /** The total is genuinely unknown: an INDETERMINATE bar. No aria-valuenow, no made-up percentage. */
 function planProgressIndeterminate(label) {
+  if (typeof window !== 'undefined' && typeof window.__homeDemoProgress === 'function') {
+    const text = String(label || 'Working with the drawing…');
+    const stage = /fill|area/i.test(text) ? 'Measuring room areas…'
+      : /trac/i.test(text) ? 'Tracing room outlines…' : 'Setting up the sample plan…';
+    window.__homeDemoProgress(stage, null, text);
+  }
   const b = el.planProgress;
   if (!b || b.dataset.active !== '1') return;
   b.classList.add('indeterminate');

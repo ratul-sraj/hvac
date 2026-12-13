@@ -423,6 +423,12 @@ function hidePlanStatus() {
 }
 
 function setProgress(text, pct) {
+  if (HOME_DEMO && text !== null && typeof window.__homeDemoProgress === 'function') {
+    const message = String(text || 'Working…');
+    const stage = /download|fetch/i.test(message) ? 'Fetching the sample plan…'
+      : /reading|opening/i.test(message) ? 'Reading room labels…' : 'Preparing the sample plan…';
+    window.__homeDemoProgress(stage, pct, message);
+  }
   if (text === null) {
     el.progressBox.classList.add('hidden');
     el.progressBox.classList.remove('indeterminate');
@@ -1376,18 +1382,44 @@ function setSampleCredit(which) {
 }
 
 async function loadSample(which) {
-  if (state.ui.busy) return;
+  if (state.ui.busy) {
+    if (HOME_DEMO && typeof window.__homeDemoFinish === 'function') {
+      window.__homeDemoFinish(false, 'The calculator is busy with another import. Dismiss this notice, wait for it to finish, then try the sample again.');
+    }
+    return;
+  }
   state.ui.busy = true;
   setStatus(null);
-  setProgress('Downloading the sample drawing ...');
+  setProgress('Fetching the sample drawing ...');
   const paths = samplePaths(which);
   let buf = null, used = '';
   let lastErr = null;
+  const readResponse = async (res) => {
+    const length = Number(res.headers.get('content-length')) || 0;
+    if (!HOME_DEMO || !length || res.headers.get('content-encoding') || !res.body || typeof res.body.getReader !== 'function') return res.arrayBuffer();
+    const reader = res.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.byteLength;
+      if (HOME_DEMO && typeof window.__homeDemoProgress === 'function') {
+        const pct = Math.min(100, loaded / length * 100);
+        window.__homeDemoProgress('Fetching the sample plan…', pct, `PDF download · ${Math.floor(pct)}%`);
+      }
+    }
+    const bytes = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return bytes.buffer;
+  };
   for (const path of paths) {
     try {
       const res = await fetch(path, { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      buf = await res.arrayBuffer();
+      buf = await readResponse(res);
       // A 200 does not prove it is a PDF: on a static host a missing sample can be answered by the
       // single-page-app fallback with index.html, and pdf.js then fails with a cryptic
       // "Invalid PDF structure". Check the magic bytes and treat anything else as "not available".
@@ -1405,6 +1437,9 @@ async function loadSample(which) {
   if (!buf) {
     setProgress(null);
     state.ui.busy = false;
+    if (HOME_DEMO && typeof window.__homeDemoFinish === 'function') {
+      window.__homeDemoFinish(false, 'The sample PDF could not be fetched. Reload to retry or return to import your own plan.');
+    }
     setStatus('warn',
       'The sample drawing is not part of this deployment, so there is nothing to load here. ' +
       'Upload your own PDF, import a room schedule (Excel/CSV), or use "Add room manually". ' +
@@ -1414,7 +1449,7 @@ async function loadSample(which) {
   try {
     await openPlan(buf, { name: used });   // show the sample drawing before its rooms are read
     setSampleCredit(which);          // and name whichever drawing this is, under its licence
-    setProgress(`Reading ${used} ...`);
+    setProgress(`Reading room labels from ${used} ...`);
     const out = await parseOne(buf, used, 0, 1);
     const r = addRooms(out.rooms);
     if (out.warnings && out.warnings.length) pushWarnings(out.warnings);
@@ -1455,9 +1490,25 @@ async function loadSample(which) {
     }
     // The rooms exist and the drawing is up: place them, then trace the outlines, by itself.
     await maybeAutoSetupPlan();
+    if (HOME_DEMO && typeof window.__homeDemoProgress === 'function') {
+      window.__homeDemoProgress('Finishing the sample…', null, 'Updating the room counts after tracing and measuring are complete.');
+      await new Promise(resolve => requestAnimationFrame(() => resolve()));
+    }
+    if (HOME_DEMO && typeof window.__homeDemoFinish === 'function') {
+      const detected = state.rooms.filter(r => r.at && Number.isFinite(Number(r.at.x)) && Number.isFinite(Number(r.at.y))).length;
+      const outlined = state.rooms.filter(r => Array.isArray(r.poly) && r.poly.length > 2).length;
+      const areas = state.rooms.filter(r => Number(r.area) > 0 && !r.areaUnknown).length;
+      const included = currentCalc().totals.rooms;
+      const missing = Math.max(0, detected - areas);
+      const summary = `${detected} room labels · ${outlined} outlined · ${areas} with areas · ${included} included in the load`;
+      window.__homeDemoFinish(true, summary + (missing ? `. ${missing} labels still have no area and are left out of the load.` : '.'));
+    }
   } catch (err) {
     setProgress(null);
     setStatus('err', `The sample drawing could not be read (${(err && err.message) || err}).`);
+    if (HOME_DEMO && typeof window.__homeDemoFinish === 'function') {
+      window.__homeDemoFinish(false, `The sample drawing could not be read. Reload to retry or upload your own plan. ${(err && err.message) || err}`);
+    }
   } finally {
     state.ui.busy = false;
   }
