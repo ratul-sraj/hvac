@@ -92,6 +92,9 @@ jobs:
       - name: API contract test (stale-bundle guard)
         run: node tests/api-test.mjs
 
+      - name: Workspace regression checks
+        run: npm run test:studio
+
       - name: Build the Lambda package
         run: |
           set -eu
@@ -147,6 +150,15 @@ jobs:
           # uploads it with the right content types and cache headers, then
           # invalidates / , /index.html and /*.html.
           bash infra/50-deploy-site.sh
+
+      - name: Verify the published workspace after CloudFront refresh
+        run: |
+          for attempt in {1..12}; do
+            if node tools/smoke-studio.mjs https://loadlens.net/; then exit 0; fi
+            sleep 15
+          done
+          echo "::error::Published files do not match the tested revision. Review the release and rollback instructions."
+          exit 1
 
       - name: Summary
         if: always()

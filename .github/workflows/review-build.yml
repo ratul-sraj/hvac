@@ -1,0 +1,36 @@
+name: Review build
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run test:api
+      - run: npm run test:preview
+      - run: node tests/release-staging.mjs
+      - run: npm run test:workspace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workspace-screenshots
+          path: tests/qa/studio
+          if-no-files-found: warn
+      - run: npm run preview:pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LoadLens-preview-${{ github.sha }}
+          path: dist/loadlens-review
+          retention-days: 14
+      - if: failure()
+        run: echo "::error::Review build failed. Open this run for tests and screenshots."
+

@@ -158,8 +158,6 @@ import {
   normalizeRect,       // two drag corners (any order) -> {x,y,w,h} positive
   rectIsUsable,        // big enough to be a room? (MIN_RECT_PT)
   areaFromRect,        // PDF rect + drawing scale -> m²
-  isDrawnRoom,         // has rect geometry? (parsed/scheduled rooms have none)
-  rectContainsPoint,   // PDF point inside a PDF rect
   rectToViewBox,       // PDF rect -> SVG box in view pixels, rotation-safe
   pdfPointToView,      // PDF point -> view pixel (the SAME adapter rectToViewBox uses)
   viewPointToPdf,      // view pixel -> PDF point
@@ -167,15 +165,18 @@ import {
   moveRect,            // PDF rect moved by a delta
   resizeRect,          // PDF rect with one corner dragged, opposite corner pinned
   clampRectToPage,     // keep a PDF rect on the sheet
+  isDrawnRoom,         // parsed/scheduled rooms have no drawn rectangle
   isPlacedRoom,        // a locator box (sized back from stated area), not a hand-drawn room
 } from './planview.js';
-// Pure, planner-owned tracing maths. polygonAreaPt2 is the shoelace area in square points — the very
-// definition js/trace.js uses to accept a traced outline, so the overlay measures an outline the same
-// way the tracer did. Importing it keeps a single definition of "area of a ring".
-import { polygonAreaPt2 } from './trace.js';
-// Pure ring maths for a hand-drawn SHAPE (area, simplicity, vertex/edge edits) — the same helpers
-// js/app.js uses to give a drawn room its area and to refuse a nonsense shape. No DOM in that module,
-// so it is unit-testable in plain Node (tests/test-polyshape.mjs).
+// Polygon geometry and hit-testing used by both drawing and selection.
+import {
+  ringOfRoom, polyPageOf, copyRing, rectRing, translateRing, ringToView,
+  viewBoxOfPoints, shapesOnPage, roomAtPointShaped, pointInRing as pointInRingPdf,
+} from './overlay-geometry.js';
+// Pure ring editing/area maths shared with the app.
+import { createOverlayLabels } from './overlay-labels.js';
+import { createOverlayShapes } from './overlay-shapes.js';
+// Pure ring editing/area maths shared with the app.
 import {
   polyAreaM2,
   ringMidpoint,
@@ -203,8 +204,6 @@ const TEXT_INPUT_TYPES = new Set([
 ]);
 const HANDLE_DRAW_PX = 9;
 /** Labels are hidden rather than drawn illegibly. */
-const MIN_LABEL_PX = 6;
-const MAX_LABEL_PX = 12;
 const HANDLE_NAMES = ['nw', 'ne', 'se', 'sw'];
 /** Placed LOCATOR boxes (isPlacedRoom): a page with this many of them (the 3-floor sample has 50+
  *  per page) draws them as small diamonds at the point that names each room instead of full-area
@@ -266,136 +265,6 @@ function normalizeMode(m) {
  * verification fields the overlay never reads or touches.
  * ---------------------------------------------------------------------------------------------- */
 
-/** The ring a room carries, or null. Points must be finite; fewer than 3 points is not a ring. */
-function ringOfRoom(room) {
-  if (!room || !Array.isArray(room.poly)) return null;
-  const ring = room.poly.filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)));
-  return ring.length >= 3 ? ring : null;
-}
-
-/** The page an outline belongs to: room.polyPage, falling back to the room's rect page. */
-function polyPageOf(room) {
-  const n = Number(room.polyPage);
-  if (Number.isFinite(n)) return n;
-  const r = Number(room && room.rect && room.rect.page);
-  return Number.isFinite(r) ? r : null;
-}
-
-/** Deep-enough copy of a ring (plain {x,y} objects). */
-function copyRing(ring) {
-  return ring.map((p) => ({ x: p.x, y: p.y }));
-}
-
-/** The four corners of a PDF rect as a closed ring (bottom-left, bottom-right, top-right, top-left;
- *  y up) — the ring a rectangle STARTS from when one of its edge middles is dragged to make it a
- *  polygon (see onPointerDown / the 'convert' drag). */
-function rectRing(rect) {
-  return [
-    { x: rect.x, y: rect.y },
-    { x: rect.x + rect.w, y: rect.y },
-    { x: rect.x + rect.w, y: rect.y + rect.h },
-    { x: rect.x, y: rect.y + rect.h },
-  ];
-}
-
-/** Translate EVERY point of a ring by the same delta — the shape is preserved exactly. */
-function translateRing(ring, dx, dy) {
-  return ring.map((p) => ({ x: p.x + dx, y: p.y + dy }));
-}
-
-/** Even-odd ray cast: is a PDF-space point inside a closed ring? (Hit-testing only.) */
-function pointInRing(ring, pt) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i];
-    const b = ring[j];
-    if (((a.y > pt.y) !== (b.y > pt.y))
-      && (pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x)) inside = !inside;
-  }
-  return inside;
-}
-
-/** PDF ring -> view-pixel points through the same pdfPointToView adapter the rect path uses. */
-function ringToView(vp, ring) {
-  return ring.map((p) => pdfPointToView(vp, p));
-}
-
-/* The polygon geometry (area, simplicity, vertex/edge edits) lives in js/polyshape.js — see the
- * import at the top of this file. Nothing here re-derives it. */
-
-/** Bounding box of a list of view-pixel points, or null when empty. */
-function viewBoxOfPoints(pts) {
-  if (!pts || !pts.length) return null;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const p of pts) {
-    if (p.x < minX) minX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y > maxY) maxY = p.y;
-  }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
-}
-
-/** The area of one render entry in square PDF points, for draw order and smallest-wins hit testing. */
-function shapeAreaPt2(entry) {
-  if (entry.ring) return polygonAreaPt2(entry.ring);
-  const r = entry.room.rect;
-  return Math.abs(r.w * r.h);
-}
-
-/** Does a shape tagged with `tag` belong to the drawing now loaded (`drawingId`)? A tag that was never
- *  recorded (a project saved before drawing identity existed) belongs to every drawing, so an upgrade
- *  never makes a user's shape vanish; with no drawing id in play (the overlay harness) nothing is
- *  filtered either. A recorded tag that differs is geometry measured on an EARLIER drawing: it must
- *  not be painted on the sheet now loaded. */
-function belongsToDrawing(tag, drawingId) {
-  if (tag == null || drawingId == null) return true;
-  return String(tag) === String(drawingId);
-}
-
-/** Rooms of one page that can be drawn — outlines first-class, rectangles unchanged — biggest first
- *  so small rooms stay clickable and labels stay readable. THE single paint gate: a shape whose
- *  recorded drawing (room.polyDrawing / room.rectDrawing) is not the drawing now loaded is left out,
- *  so a previous drawing's outline or box is never painted on a new sheet. */
-function shapesOnPage(rooms, page, drawingId) {
-  const out = [];
-  for (const room of rooms || []) {
-    if (!room) continue;
-    const ring = ringOfRoom(room);
-    if (ring) {
-      // A traced outline belongs to its own page. A ring whose page is elsewhere is not this page's.
-      if (polyPageOf(room) === page && belongsToDrawing(room.polyDrawing, drawingId)) out.push({ room, ring });
-      continue;
-    }
-    if (isDrawnRoom(room) && room.rect.page === page
-        && belongsToDrawing(room.rectDrawing, drawingId)) out.push({ room, ring: null });
-  }
-  out.sort((a, b) => shapeAreaPt2(b) - shapeAreaPt2(a));
-  return out;
-}
-
-/** Smallest drawn shape (outline or rectangle) under a PDF point on a page. This is planview's
- *  roomAtPoint extended to outlines: a click INSIDE a traced ring picks that room, and a click in
- *  the notch of an L-shaped room's bounding box does NOT. */
-function roomAtPointShaped(rooms, page, pt) {
-  let best = null;
-  let bestArea = Infinity;
-  for (const room of rooms || []) {
-    if (!room) continue;
-    const ring = ringOfRoom(room);
-    if (ring) {
-      if (polyPageOf(room) !== page || !pointInRing(ring, pt)) continue;
-      const a = polygonAreaPt2(ring);
-      if (a < bestArea) { bestArea = a; best = room; }
-      continue;
-    }
-    if (!isDrawnRoom(room) || room.rect.page !== page) continue;
-    if (!rectContainsPoint(room.rect, pt)) continue;
-    const a = Math.abs(room.rect.w * room.rect.h);
-    if (a < bestArea) { bestArea = a; best = room; }
-  }
-  return best;
-}
 
 
 export function createOverlay(rootEl, {
@@ -407,6 +276,7 @@ export function createOverlay(rootEl, {
   getDrawingId = () => null,
   getMode = () => 'select',
   getAreaText = null,
+  onPaint = null,
   onDraw = null,
   onDrawShape = null,
   onSelect = null,
@@ -416,6 +286,14 @@ export function createOverlay(rootEl, {
   onDelete = null,
 } = {}) {
   if (!rootEl) throw new Error('createOverlay: rootEl is required');
+  const { labelAnchor, roomLabel } = createOverlayLabels({ documentRef: document, numberText: num, viewBoxOfPoints, svgNamespace: SVG_NS });
+  const pointInRing = (pt, ring) => pointInRingPdf(ring, pt);
+  const { roomShape, markerShape, focusRoomOnPage, focusShape } = createOverlayShapes({
+    documentRef: document, numberText: num, svgNamespace: SVG_NS, isPlacedRoom, roomLabel,
+    handleDrawPx: HANDLE_DRAW_PX, handleNames: HANDLE_NAMES,
+    vertexDrawPx: VERTEX_DRAW_PX, edgeDrawPx: EDGE_DRAW_PX, markerPx: MARKER_PX,
+    focusRingPx: FOCUS_RING_PX, focusCrossPx: FOCUS_CROSS_PX,
+  });
 
   /* ---------------------------------------------------------------- DOM */
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -586,369 +464,6 @@ export function createOverlay(rootEl, {
   }
 
   /* ---------------------------------------------------------- rendering */
-  /** One room's <g class="plan-room">. `ring`, when given, is the traced outline in VIEW pixels and
-   *  the shape is a <polygon>; otherwise the rect view `box` is drawn as a <rect>. Everything else —
-   *  classes, data attributes, label, and whether grips are added — is identical for both, except
-   *  that ONLY a rectangle gets the four resize grips (an outline has no box to resize). */
-  function roomShape(room, box, ring, selected, dragging) {
-    const g = document.createElementNS(SVG_NS, 'g');
-    const excluded = room.include === false;
-    const isPoly = !!ring;
-    g.setAttribute('class',
-      'plan-room' + (excluded ? ' is-excluded' : ' is-included')
-      + (selected ? ' is-selected' : '') + (dragging ? ' is-dragging' : ''));
-    g.setAttribute('data-room-id', room.id == null ? '' : String(room.id));
-    g.setAttribute('data-include', excluded ? 'false' : 'true');
-    // data-shape tells a traced outline from an ordinary rectangle (tests + CSS).
-    g.setAttribute('data-shape', isPoly ? 'poly' : 'rect');
-    // A HAND-DRAWN polygon is marked so CSS can give it a distinct look from a traced outline.
-    if (isPoly && room.source === 'drawn') g.setAttribute('data-source', 'drawn');
-    if (isPlacedRoom(room)) g.setAttribute('data-placed', 'true');
-    if (selected) g.setAttribute('data-selected', 'true');
-
-    const shape = document.createElementNS(SVG_NS, isPoly ? 'polygon' : 'rect');
-    shape.setAttribute('class', 'plan-room-box');
-    if (isPoly) {
-      shape.setAttribute('points', ring.map((p) => `${num(p.x)},${num(p.y)}`).join(' '));
-    } else {
-      shape.setAttribute('x', num(box.x));
-      shape.setAttribute('y', num(box.y));
-      shape.setAttribute('width', num(box.w));
-      shape.setAttribute('height', num(box.h));
-    }
-    shape.setAttribute('vector-effect', 'non-scaling-stroke');
-    g.appendChild(shape);
-
-    const label = roomLabel(room, box, ring);
-    if (label) g.appendChild(label);
-    // The four corner grips, only on the selected RECTANGLE — the room the resize gesture can act on.
-    // They are drawn from the SAME view box as the outline, and are presentational only: the grab
-    // test is geometric (handleAtPoint on PDF points), never a hit on this DOM. An OUTLINE gets its
-    // own VERTEX + EDGE-MIDPOINT grips instead (see polyHandleShape): it has no box to drag, and
-    // silently turning it into a rectangle would be a lie about its shape.
-    if (selected && !isPoly) g.appendChild(handleShape(box));
-    else if (selected && isPoly) g.appendChild(polyHandleShape(ring));
-    return g;
-  }
-
-  /** The vertex squares (+ edge-midpoint diamonds) of a SELECTED polygon room, as a
-   *  <g class="plan-handles">. Presentational only: pointer-events:none, because the grab test is
-   *  geometric (ringVertexAt / ringMidpointAt on PDF points), exactly like the rect corner grips. */
-  function polyHandleShape(ringView) {
-    const wrap = document.createElementNS(SVG_NS, 'g');
-    wrap.setAttribute('class', 'plan-handles');
-    const halfV = VERTEX_DRAW_PX / 2;
-    const halfE = EDGE_DRAW_PX / 2;
-    // edge midpoints first, so a vertex square always draws on top of a midpoint diamond
-    for (let i = 0; i < ringView.length; i += 1) {
-      const a = ringView[i], b = ringView[(i + 1) % ringView.length];
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      const d = document.createElementNS(SVG_NS, 'path');
-      d.setAttribute('class', 'plan-edge-handle');
-      d.setAttribute('d',
-        `M ${num(mx)},${num(my - halfE)} L ${num(mx + halfE)},${num(my)} ` +
-        `L ${num(mx)},${num(my + halfE)} L ${num(mx - halfE)},${num(my)} Z`);
-      wrap.appendChild(d);
-    }
-    for (const p of ringView) {
-      const h = document.createElementNS(SVG_NS, 'rect');
-      h.setAttribute('class', 'plan-vertex-handle');
-      h.setAttribute('x', num(p.x - halfV));
-      h.setAttribute('y', num(p.y - halfV));
-      h.setAttribute('width', num(VERTEX_DRAW_PX));
-      h.setAttribute('height', num(VERTEX_DRAW_PX));
-      wrap.appendChild(h);
-    }
-    return wrap;
-  }
-
-  /** The four corner grips of a room's view box, as a <g class="plan-handles">. A rectangle also gets
-   *  a small diamond at the MIDDLE of each edge: dragging one of those is how a locator box becomes a
-   *  real polygon (see the 'convert' drag in onPointerDown). They carry the same class the polygon
-   *  edge handles use and are presentational only — the grab test is geometric, in PDF points. */
-  function handleShape(box) {
-    const wrap = document.createElementNS(SVG_NS, 'g');
-    wrap.setAttribute('class', 'plan-handles');
-    const half = HANDLE_DRAW_PX / 2;
-    const corners = {
-      nw: { x: box.x, y: box.y },
-      ne: { x: box.x + box.w, y: box.y },
-      se: { x: box.x + box.w, y: box.y + box.h },
-      sw: { x: box.x, y: box.y + box.h },
-    };
-    for (const name of HANDLE_NAMES) {
-      const c = corners[name];
-      const h = document.createElementNS(SVG_NS, 'rect');
-      h.setAttribute('class', `plan-room-handle is-${name}`);
-      h.setAttribute('x', num(c.x - half));
-      h.setAttribute('y', num(c.y - half));
-      h.setAttribute('width', num(HANDLE_DRAW_PX));
-      h.setAttribute('height', num(HANDLE_DRAW_PX));
-      wrap.appendChild(h);
-    }
-    const halfE = EDGE_DRAW_PX / 2;
-    const mids = [
-      { x: box.x + box.w / 2, y: box.y },
-      { x: box.x + box.w, y: box.y + box.h / 2 },
-      { x: box.x + box.w / 2, y: box.y + box.h },
-      { x: box.x, y: box.y + box.h / 2 },
-    ];
-    for (const m of mids) {
-      const d = document.createElementNS(SVG_NS, 'path');
-      d.setAttribute('class', 'plan-edge-handle');
-      d.setAttribute('d',
-        `M ${num(m.x)},${num(m.y - halfE)} L ${num(m.x + halfE)},${num(m.y)} ` +
-        `L ${num(m.x)},${num(m.y + halfE)} L ${num(m.x - halfE)},${num(m.y)} Z`);
-      wrap.appendChild(d);
-    }
-    return wrap;
-  }
-
-  /** Where a room's NAME sits on the plan (view px) and how big it is drawn — or null when the box is
-   *  too small to carry a legible name. ONE source for the label and for the area chip below it: the
-   *  owner reported that dragging an outline moved the name (drawn at the box centre) while the area
-   *  stayed at the sheet's printed name position, so the two visibly parted company. */
-  /* ---- Where a room's tag may sit -------------------------------------------------------------
-     A room's name and its area share ONE anchor, and for a rectangle the box centre is right. For a
-     concave outline (an L, a C, a room wrapped round a core) the box centre can fall OUTSIDE the
-     drawn shape, so the label reads as belonging to the next room — reported from real use on a
-     1,059 m2 foyer. The anchor is therefore the point INSIDE the ring that is furthest from its
-     edges (a pole-of-inaccessibility search: coarse grid, then refined twice). Cached on the room
-     against the ring's own rounded coordinates, so a live drag costs one search per frame, not one
-     per label. */
-  function pointInRing(pt, pts) {
-    let inside = false;
-    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-      const a = pts[i], b = pts[j];
-      if (!a || !b) continue;
-      const dy = b.y - a.y;
-      if ((a.y > pt.y) !== (b.y > pt.y)
-          && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (dy || 1e-9) + a.x) inside = !inside;
-    }
-    return inside;
-  }
-  function distToRing(pt, pts) {
-    let best = Infinity;
-    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-      const a = pts[i], b = pts[j];
-      if (!a || !b) continue;
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const len2 = dx * dx + dy * dy;
-      let t = len2 ? ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / len2 : 0;
-      t = t < 0 ? 0 : (t > 1 ? 1 : t);
-      const d = Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
-      if (d < best) best = d;
-    }
-    return best;
-  }
-  function interiorPoint(pts, block) {
-    const box = viewBoxOfPoints(pts);
-    if (!box || box.w <= 0 || box.h <= 0) return null;
-    const bw0 = block && block.w > 0 ? block.w : 0;
-    const bh0 = block && block.h > 0 ? block.h : 0;
-    // Does the whole block sit inside the ring when it is centred on `c`?
-    const fits = (c) => {
-      if (!pointInRing(c, pts)) return false;
-      if (!bw0 || !bh0) return true;
-      const hw = bw0 / 2, hh = bh0 / 2;
-      return pointInRing({ x: c.x - hw, y: c.y - hh }, pts) && pointInRing({ x: c.x + hw, y: c.y - hh }, pts)
-        && pointInRing({ x: c.x - hw, y: c.y + hh }, pts) && pointInRing({ x: c.x + hw, y: c.y + hh }, pts)
-        && pointInRing({ x: c.x, y: c.y - hh }, pts) && pointInRing({ x: c.x, y: c.y + hh }, pts)
-        && pointInRing({ x: c.x - hw, y: c.y }, pts) && pointInRing({ x: c.x + hw, y: c.y }, pts);
-    };
-    // How much room is there around a block centred on `c`? (the tightest of its own corners)
-    const room = (c) => {
-      if (!bw0 || !bh0) return distToRing(c, pts);
-      let m = Infinity;
-      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-        const d = distToRing({ x: c.x + (dx * bw0) / 2, y: c.y + (dy * bh0) / 2 }, pts);
-        if (d < m) m = d;
-      }
-      return m;
-    };
-    let sx = 0, sy = 0;
-    for (const q of pts) { sx += q.x; sy += q.y; }
-    const c = { x: sx / pts.length, y: sy / pts.length };
-    if (fits(c)) return c;                   // the centroid already holds the whole tag: no search
-    let best = null, bestD = -1;
-    let bx = box.x, by = box.y, bw = box.w, bh = box.h;
-    for (let pass = 0; pass < 3; pass++) {
-      const N = pass === 0 ? 12 : 10;
-      for (let i = 1; i < N; i++) {
-        for (let j = 1; j < N; j++) {
-          const q = { x: bx + (bw * i) / N, y: by + (bh * j) / N };
-          if (!fits(q)) continue;
-          const d = room(q);
-          if (d > bestD) { bestD = d; best = q; }
-        }
-      }
-      if (!best) {
-        // Nothing on this grid holds the whole tag: fall back to the plain interior point, which the
-        // name alone will still sit inside.
-        return interiorPoint(pts, null);
-      }
-      bx = best.x - bw / 10; by = best.y - bh / 10; bw /= 5; bh /= 5;
-    }
-    return best;
-  }
-  function tagPoint(room, ring, box, block) {
-    if (!ring || ring.length < 3) {
-      return { x: box.x + box.w / 2, y: box.y + box.h / 2, clearance: Math.min(box.w, box.h) / 2 };
-    }
-    const key = ring.length + ':' + ring.map((q) => Math.round(q.x) + ',' + Math.round(q.y)).join(';')
-      + '|' + Math.round(block && block.w ? block.w : 0) + 'x' + Math.round(block && block.h ? block.h : 0);
-    if (room && room.__tag && room.__tag.key === key) return room.__tag.pt;
-    const q = interiorPoint(ring, block) || { x: box.x + box.w / 2, y: box.y + box.h / 2 };
-    const pt = { x: q.x, y: q.y, clearance: distToRing(q, ring) };
-    if (room) { try { room.__tag = { key, pt }; } catch (e) { /* frozen room: recompute next render */ } }
-    return pt;
-  }
-
-  function labelAnchor(room, box, ring) {
-    const name = String(room && room.name == null ? '' : (room && room.name)).trim();
-    if (!name || !box || box.w < 8 || box.h < 8) return null;
-    let fitted = Math.min(MAX_LABEL_PX, box.h * 0.4, (box.w * 0.92) / Math.max(1, name.length * 0.55));
-    if (fitted < MIN_LABEL_PX) return null;
-    // The name and its area travel together, so the pair is what has to fit: a block as tall as the
-    // name, the gap and the chip, and as wide as the longer of the two lines.
-    const nameW = Math.max(24, name.length * fitted * 0.55);
-    const blockH = fitted + CHIP_GAP_PX + CHIP_FONT_PX;
-    let pt = tagPoint(room, ring, box, { w: nameW, h: blockH });
-    if (ring && Number.isFinite(pt.clearance)) {
-      // Shrink to the room it is written inside — never below MIN_LABEL_PX, and only ever downward.
-      // Two limits: the room's height (clearance*1.6, as before) AND its width, so a long name in a
-      // narrow room stops spilling past the outline it belongs to.
-      const widthCap = (pt.clearance * 2) / Math.max(1, name.length * 0.55);
-      const cap = Math.max(MIN_LABEL_PX, Math.min(fitted, pt.clearance * 1.6, widthCap));
-      if (cap !== fitted) {
-        fitted = cap;
-        pt = tagPoint(room, ring, box, { w: Math.max(24, name.length * fitted * 0.55), h: fitted + CHIP_GAP_PX + CHIP_FONT_PX });
-      }
-    }
-    // pt is the CENTRE of the pair; the name takes its top slot.
-    return { x: pt.x, y: pt.y - blockH / 2 + fitted / 2, fitted };
-  }
-
-  /** The room name, centred in the box — or null when the box cannot fit it. */
-  function roomLabel(room, box, ring) {
-    const anchor = labelAnchor(room, box, ring);
-    if (!anchor) return null;
-    const t = document.createElementNS(SVG_NS, 'text');
-    t.setAttribute('class', 'plan-room-label');
-    t.setAttribute('x', num(anchor.x));
-    t.setAttribute('y', num(anchor.y));
-    t.setAttribute('text-anchor', 'middle');
-    t.setAttribute('dominant-baseline', 'middle');
-    t.setAttribute('font-size', num(anchor.fitted));
-    t.textContent = String(room.name).trim();
-    return t;
-  }
-
-  /** A PLACED locator whose page is crowded, drawn as a small fixed-size diamond at the room's own
-   *  `at` point (the place the sheet names it) instead of a full-area rectangle people mistake for a
-   *  real boundary. Same <g class="plan-room">, same data-room-id / include / selected state and the
-   *  same click-to-open behaviour; the name is shown only when the room is selected, because the
-   *  drawing's own text already names every room and 50 labels would clash. */
-  function markerShape(room, pt, selected, dragging) {
-    const g = document.createElementNS(SVG_NS, 'g');
-    const excluded = room.include === false;
-    g.setAttribute('class',
-      'plan-room' + (excluded ? ' is-excluded' : ' is-included')
-      + (selected ? ' is-selected' : '') + (dragging ? ' is-dragging' : ''));
-    g.setAttribute('data-room-id', room.id == null ? '' : String(room.id));
-    g.setAttribute('data-include', excluded ? 'false' : 'true');
-    g.setAttribute('data-shape', 'marker');
-    g.setAttribute('data-placed', 'true');
-    if (selected) g.setAttribute('data-selected', 'true');
-
-    const h = MARKER_PX;
-    const poly = document.createElementNS(SVG_NS, 'polygon');
-    poly.setAttribute('class', 'plan-room-box');
-    poly.setAttribute('points',
-      `${num(pt.x)},${num(pt.y - h)} ${num(pt.x + h)},${num(pt.y)} ${num(pt.x)},${num(pt.y + h)} ${num(pt.x - h)},${num(pt.y)}`);
-    poly.setAttribute('vector-effect', 'non-scaling-stroke');
-    g.appendChild(poly);
-
-    const name = String(room.name == null ? '' : room.name).trim();
-    if (selected && name) {
-      const t = document.createElementNS(SVG_NS, 'text');
-      t.setAttribute('class', 'plan-room-label');
-      t.setAttribute('x', num(pt.x));
-      t.setAttribute('y', num(pt.y - h - 3));
-      t.setAttribute('text-anchor', 'middle');
-      t.textContent = name;
-      g.appendChild(t);
-    }
-    return g;
-  }
-
-  /** The SELECTED room when it is NOT one the shapes loop drew: a room that carries a label position
-   *  (`at`, PDF space, y up) on the CURRENT page — the case that needs the focus pointer because there
-   *  is no ring or rect to outline. Null when the room is not on this page or has no usable `at`. */
-  function focusRoomOnPage(rooms, selectedId, page) {
-    for (const room of rooms || []) {
-      if (!room || String(room.id) !== String(selectedId)) continue;
-      const at = room.at;
-      if (!at || !Number.isFinite(Number(at.x)) || !Number.isFinite(Number(at.y))) return null;
-      // room.page, then at.page, defaulting to 1 — the same page rule the app stores the room on.
-      const n = Number(room.page != null ? room.page : (at.page != null ? at.page : 1));
-      return (Number.isFinite(n) ? n : 1) === page ? room : null;
-    }
-    return null;
-  }
-
-  /** The FOCUS POINTER <g class="plan-room plan-focus">: a dashed ring, a small crosshair and the room
-   *  name, at `pt` (the view-pixel point the sheet names the room). Presentational only — CSS gives it
-   *  pointer-events:none — so it is never a drawing target, and it is deliberately NOT part of
-   *  shapesOnPage()/roomAtPointShaped(), so no existing shape or gesture is affected. Its shape reads
-   *  as a pointer (a dashed ring + crosshair), not as a measured boundary. */
-  function focusShape(room, pt, page) {
-    const g = document.createElementNS(SVG_NS, 'g');
-    const excluded = room.include === false;
-    g.setAttribute('class', 'plan-room plan-focus' + (excluded ? ' is-excluded' : ' is-included'));
-    g.setAttribute('data-shape', 'focus');
-    g.setAttribute('data-room-id', room.id == null ? '' : String(room.id));
-    g.setAttribute('data-page', String(page));
-    g.setAttribute('data-selected', 'true');
-
-    // A soft halo circle (pulses in CSS) behind the crisp dashed ring.
-    const halo = document.createElementNS(SVG_NS, 'circle');
-    halo.setAttribute('class', 'plan-focus-halo');
-    halo.setAttribute('cx', num(pt.x));
-    halo.setAttribute('cy', num(pt.y));
-    halo.setAttribute('r', num(FOCUS_RING_PX));
-    g.appendChild(halo);
-
-    const ring = document.createElementNS(SVG_NS, 'circle');
-    ring.setAttribute('class', 'plan-focus-ring');
-    ring.setAttribute('cx', num(pt.x));
-    ring.setAttribute('cy', num(pt.y));
-    ring.setAttribute('r', num(FOCUS_RING_PX));
-    ring.setAttribute('vector-effect', 'non-scaling-stroke');
-    g.appendChild(ring);
-
-    const a = FOCUS_CROSS_PX;
-    const cross = document.createElementNS(SVG_NS, 'path');
-    cross.setAttribute('class', 'plan-focus-cross');
-    cross.setAttribute('d',
-      `M ${num(pt.x - a)},${num(pt.y)} L ${num(pt.x + a)},${num(pt.y)} ` +
-      `M ${num(pt.x)},${num(pt.y - a)} L ${num(pt.x)},${num(pt.y + a)}`);
-    cross.setAttribute('vector-effect', 'non-scaling-stroke');
-    g.appendChild(cross);
-
-    const name = String(room.name == null ? '' : room.name).trim();
-    if (name) {
-      const t = document.createElementNS(SVG_NS, 'text');
-      t.setAttribute('class', 'plan-room-label');
-      t.setAttribute('x', num(pt.x));
-      t.setAttribute('y', num(pt.y - FOCUS_RING_PX - 4));
-      t.setAttribute('text-anchor', 'middle');
-      t.textContent = name;
-      g.appendChild(t);
-    }
-    return g;
-  }
-
   /** The rubber band + the live size/area readout. Only drawn while a drag is in progress. */
   function renderDraft(vp) {
     draftG.replaceChildren();
@@ -1169,6 +684,7 @@ export function createOverlay(rootEl, {
       if (focusRoom) roomsG.appendChild(focusShape(focusRoom, pdfPointToView(vp, focusRoom.at), page));
     }
     renderDraft(vp);
+    if (onPaint) safeCall(onPaint);
   }
 
   let observed = null;

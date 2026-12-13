@@ -378,10 +378,37 @@ export function calcRoom(r, proj = DEFAULT_PROJECT) {
   };
 }
 
+// Stateless callers (reports, validation and tests) always run the full calculation.
 export function calcProject(rooms, proj = DEFAULT_PROJECT) {
+  return combineRooms(rooms, proj, calcRoom);
+}
+
+// Cache only within one editor instance. An edit invalidates its room, and changing
+// project assumptions invalidates every room. Totals still use the original sum order.
+export function createProjectCalculator(){
+  let previousProject,cache=new WeakMap();
+  return function calculate(rooms,project=DEFAULT_PROJECT){
+    const key=JSON.stringify(project);
+    if(previousProject!==key){
+      previousProject=key;
+      cache=new WeakMap();
+    }
+    return combineRooms(rooms,project,(room,p)=>{
+      if(!room||typeof room!=='object')return calcRoom(room,p);
+      const signature=JSON.stringify(room);
+      const hit=cache.get(room);
+      if(hit?.signature===signature)return hit.value;
+      const value=calcRoom(room,p);
+      cache.set(room,{signature,value});
+      return value;
+    });
+  };
+}
+
+function combineRooms(rooms, proj, calculateRoom) {
   const p = withDefaults(proj);
   const c = safeConditions(p);
-  const results = (rooms || []).map((r) => calcRoom(r, p));
+  const results = (rooms || []).map((r) => calculateRoom(r, p));
   const inc = results.filter((x) => x.room.include);
   const sum = (k) => inc.reduce((a, x) => a + x[k], 0);
   const area = inc.reduce((a, x) => a + Math.max(0, num(x.room.area)), 0);   // negative areas cannot shrink the area

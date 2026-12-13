@@ -1,0 +1,93 @@
+// Browser acceptance tests against an ephemeral preview and disposable browser context.
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import puppeteer from 'puppeteer-core';
+import {serve} from '../tools/preview.mjs';
+const executablePath=[process.env.BROWSER_BIN,'/usr/bin/google-chrome','/usr/bin/chromium',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p=>p&&fs.existsSync(p));
+assert.ok(executablePath,'Set BROWSER_BIN to an installed Chrome or Edge executable');
+const server=serve(0);
+await once(server,'listening');
+const host='http://127.0.0.1:'+server.address().port;
+let browser;
+const errors=[];
+try{
+  browser=await puppeteer.launch({executablePath,headless:true,pipe:true,timeout:18000,protocolTimeout:25000});
+  const page=await browser.newPage();
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(18000);
+  await page.setViewport({width:1440,height:960});
+  await page.goto(host+'/app.html');
+  const click=async sel=>{await page.waitForSelector(sel,{visible:true});await page.click(sel)};
+  const nav=async id=>{
+    if(await page.evaluate(()=>innerWidth<770))await click('[data-do=toggle]');
+    await click('#rail [data-do='+id+']');
+  };
+  const screenshots=process.env.SNAPSHOT_DIR||'tests/qa/studio';
+  fs.mkdirSync(screenshots,{recursive:true});
+  async function check(name){
+    const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);
+    assert.ok(dims[0]<=dims[1]+1,name+' overflow '+dims);
+    await page.screenshot({path:screenshots+'/'+name+'.png'});
+    console.log('PASS',name);
+  }
+  await page.waitForSelector('#welcome',{visible:true});
+  await check('start');
+  await click('[data-do=example]');
+  await check('overview');
+  assert.equal(await page.$eval('#metrics',el=>el.textContent.includes('16.15')),false);
+  await nav('review');
+  await click('.inspect [data-do=approve]');
+  assert.equal(await page.$$eval('#roster [data-pick]',xs=>xs.length),7);
+  await click('[data-do=undo]');
+  assert.equal(await page.$$eval('#roster [data-pick]',xs=>xs.length),8);
+  await click('[data-do=redo]');
+  await nav('results');
+  await click('#btnBasisConfirmAll2');
+  await page.waitForFunction(()=>document.querySelector('#metrics').textContent.includes('16.15'));
+  await page.waitForFunction(()=>document.querySelector('#saveFlag').textContent==='Saved locally');
+  await click('#simulate');
+  await page.waitForSelector('.hourly div:nth-child(24)');
+  await nav('folder');
+  await click('[data-do=checkpoint]');
+  await page.waitForSelector('[data-do=Restore]');
+  await nav('reports');
+  assert.equal(await page.$eval('[data-do=excel]',el=>el.disabled),false);
+  await click('#btnPrint2');
+  await page.waitForFunction(()=>document.querySelector('#reportFrame').srcdoc.includes('Outstanding room checks'));
+  await click('#reportClose');
+  await nav('overview');
+  await page.reload();
+  await page.waitForSelector('.studio-plan');
+  for(const width of [760,390]){
+    await page.setViewport({width,height:850});
+    await check('overview-'+width);
+    await click('.roomline[data-pick="0"]');
+    await click('dialog [data-do=edit]');
+    await check('edit-'+width);
+    await click('dialog [data-do=cancel]');
+    for(const id of ['design','rooms','reports','folder','import','results','overview']){
+      await nav(id);await check(id+'-mobile-'+width);
+    }
+  }
+  const isolated=await browser.createBrowserContext();
+  const pdf=await isolated.newPage();
+  pdf.on('pageerror',e=>errors.push(e.message));
+  await pdf.goto(host+'/app.html?go=1&sample=synthetic');
+  await pdf.waitForFunction(()=>document.querySelectorAll('#roomsBody tr[data-idx]').length===80,{timeout:60000});
+  await pdf.click('#rail [data-do=rooms]');
+  await pdf.click('#roomPager [data-shift="1"]');
+  assert.equal(await pdf.$$eval('#roomsBody tr[data-idx]',xs=>xs.length),79);
+  await pdf.click('#rail [data-do=plan]');
+  await pdf.waitForSelector('#planView canvas',{visible:true});
+  await pdf.screenshot({path:screenshots+'/drawing.png'});
+  assert.deepEqual(errors,[]);
+  console.log('PASS · drawing, paging, review, recovery, reports, responsive views');
+}finally{
+  await browser?.close();
+  server.closeAllConnections();
+  server.close();
+}

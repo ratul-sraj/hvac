@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "loadlens",
-  "version": "1.0.0",
+  "version": "2.0.0-preview.1",
   "private": true,
   "description": "HVAC cooling-load calculator from PDF floor plans / room schedules (static UI + optional Express server that parses PDFs server-side)",
   "scripts": {
@@ -11,7 +11,15 @@
     "test:api": "node tests/api-test.mjs",
     "test:browser": "node tests/browser-check.mjs",
     "build:lambda": "node tools/build-lambda.mjs",
-    "test:lambda": "node tests/test-lambda.mjs"
+    "test:lambda": "node tests/test-lambda.mjs",
+    "preview": "node tools/preview.mjs",
+    "preview:pack": "node tools/preview-package.mjs",
+    "test:studio": "node tests/studio.mjs",
+    "test:workspace": "node tests/workspace-browser.mjs",
+    "test:smoke": "node tools/smoke-studio.mjs",
+    "test:links": "node --experimental-vm-modules tests/module-links.mjs",
+    "test:modules": "node --experimental-vm-modules tests/module-links.mjs && node tests/action-modules.mjs",
+    "test:preview": "npm run test:modules && node tests/overlay-modules.mjs && node tests/cad-integration.mjs && node tests/team-review.mjs && node tests/engineering.mjs && npm run test:studio"
   },
   "dependencies": {
     "express": "^5.2.1",

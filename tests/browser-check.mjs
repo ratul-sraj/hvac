@@ -5,14 +5,14 @@ import fs from "node:fs";
 import puppeteer from "puppeteer-core";
 import { instrumentBeacons } from "./qa/mute-beacons.mjs";
 
-const URL_ = process.argv[2] || "http://127.0.0.1:3000/app.html";
+const URL_ = process.argv[2] || "http://127.0.0.1:3000/app.html?classic=1";
 const BASE = new URL(".", URL_).href;   // directory the pages live in
 // The sample button now loads the REAL, credited LEVEL 11 FLOOR PLAN by default, which prints no room
 // areas — so its rooms come in with unknown areas and a different count. This suite's baselines (159
 // rooms, 363.86 TR, the 3-page plan) belong to the SYNTHETIC fixture, which is loaded through the
 // unadvertised ?sample=synthetic hook. Drive the fixture through that hook so the numbers stay exact.
 const SYNTH = URL_ + (URL_.includes("?") ? "&" : "?") + "sample=synthetic";
-const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+const EDGE = process.env.BROWSER_BIN || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const OUT = "tests/qa";
 fs.mkdirSync(OUT, { recursive: true });
 

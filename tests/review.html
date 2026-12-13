@@ -1,0 +1,118 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Workspace acceptance tests</title>
+<style>body{font:14px/1.5 system-ui;margin:18px;color:#12364b}iframe{border:1px solid #c7d3df;height:850px}pre{font:14px/1.6 system-ui;white-space:pre-wrap}</style></head>
+<body><h1>Workspace acceptance tests</h1><pre id="log"></pre><div id="host"></div>
+<script type="module">
+const log=document.querySelector('#log');
+const status=s=>log.textContent+=s+'\n';
+const wait=async(test,timeout=18000)=>{
+  const start=performance.now();
+  while(!test()){
+    if(performance.now()-start>timeout)throw Error('Timed out waiting for '+test);
+    await new Promise(r=>setTimeout(r,70));
+  }
+};
+function ok(test,name){if(!test)throw Error(name);status('PASS · '+name)}
+async function run(){
+  if(!['4196','4197','4198','4199','4200'].includes(location.port)||localStorage.getItem('webhvac.state.v1')){
+    status('Use the isolated test port 4196 with a fresh browser profile. Existing draft preserved.');return;
+  }
+  const frame=document.createElement('iframe');
+  frame.width=1400;
+  frame.src='/app.html';
+  document.querySelector('#host').append(frame);
+  const q=sel=>frame.contentDocument.querySelector(sel);
+  const click=s=>{const el=q(s);if(!el||el.disabled||!el.getClientRects().length)throw Error('Unavailable control '+s);el.click()};
+  const go=id=>{
+    if(!q('#rail').getClientRects().length)click('[data-do=toggle]');
+    click('#rail [data-do='+id+']');
+  };
+  await wait(()=>q('#studio'));
+  click('[data-do=example]');
+  ok(!q('#metrics').textContent.includes('16.15'),'Design basis blocks unconfirmed total');
+  go('review');click('.inspect [data-do=approve]');
+  ok(q('#roster').querySelectorAll('[data-pick]').length===7,'Review queue');
+  click('[data-do=undo]');ok(q('#roster').querySelectorAll('[data-pick]').length===8,'Undo review');
+  click('[data-do=redo]');ok(q('#roster').querySelectorAll('[data-pick]').length===7,'Redo review');
+  go('results');click('#btnBasisConfirmAll2');
+  await wait(()=>q('#metrics').textContent.includes('16.15'));
+  ok(true,'Confirmed sample totals');
+  await wait(()=>q('#saveFlag').textContent==='Saved locally');
+  click('#simulate');
+  await wait(()=>q('.hourly div:nth-child(24)'));
+  ok(true,'Weather worker, 24 hourly records');
+  go('folder');ok(!!q('.team-review'),'Team review panel');click('[data-do=checkpoint]');
+  await wait(()=>q('[data-do=Restore]'));
+  ok(true,'IndexedDB version save');
+  go('reports');
+  ok(!q('[data-do=excel]').disabled,'Workbook unlocked for confirmed sample');
+  click('#btnPrint2');
+  ok(q('#reportFrame').srcdoc.includes('Outstanding room checks'),'Report appendix');
+  click('#reportClose');go('overview');
+  frame.contentWindow.location.reload();
+  await new Promise(r=>frame.addEventListener('load',r,{once:true}));
+  await wait(()=>q('.studio-plan'));
+  ok(q('#metrics').textContent.includes('16.15'),'Project recovery on reload');
+  for(const width of [760,390]){
+    frame.width=width;
+    await wait(()=>frame.contentWindow.innerWidth===width);
+    const bad=[];
+    for(const id of ['design','rooms','reports','folder','import','results','overview']){
+      go(id);
+      await new Promise(r=>setTimeout(r,70));
+      const w=frame.contentDocument.documentElement.scrollWidth;
+      if(w>width+1)bad.push(id+' '+w+' '+[...frame.contentDocument.querySelectorAll('#page *')].filter(el=>el.getBoundingClientRect().right>width&&!el.closest('.table-scroll,.table-wrap')).slice(0,4).map(el=>el.tagName+el.id+el.className).join(','));
+    }
+    status((bad.length?'FAIL · ':'PASS · ')+width+'px widths '+bad.join(', '));
+    click('.roomline[data-pick="0"]');
+    click('dialog [data-do=edit]');
+    ok(q('#editor')?.getClientRects().length,'Compact editor '+width+'px');
+    click('dialog [data-do=cancel]');
+  }
+  frame.width=1360;
+  await wait(()=>frame.contentWindow.innerWidth===1360);
+  go('folder');
+  frame.contentWindow.confirm=()=>true;
+  click('[data-do=fresh]');
+  await wait(()=>q('#welcome')?.getClientRects().length);
+  frame.src='/app.html?go=1&sample=synthetic';
+  await wait(()=>q('#roomsBody')?.querySelectorAll('tr[data-idx]').length===80,50000);
+  go('rooms');
+  click('#roomPager [data-shift="1"]');
+  ok(q('#roomsBody').querySelectorAll('tr[data-idx]').length===79,'159-room PDF and paging');
+  go('plan');await wait(()=>q('#planView canvas')?.width>0);
+  ok(true,'Plan canvas loaded');
+  go('overview');
+  await wait(()=>q('.sheet-map canvas')?.width>0);
+  ok(true,'Drawing thumbnail');
+  status('Mapped regions · '+q('.sheet-map').querySelectorAll('polygon').length);
+  go('plan');
+  await wait(()=>q('#planView canvas')?.width>0);
+  frame.width=390;
+  await wait(()=>frame.contentWindow.innerWidth===390);
+  ok(frame.contentDocument.documentElement.scrollWidth<=391,'Compact drawing tools');
+  frame.width=1360;
+  await wait(()=>frame.contentWindow.innerWidth===1360);
+  go('overview');
+  await wait(()=>q('.sheet-map polygon'));
+  q('.sheet-map polygon').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  ok(!!q('.roomline.chosen'),'Selection from the PDF');
+
+  const isReady=()=>q('#saveFlag')?.textContent==='Saved locally';
+  await wait(()=>q('#planProgress')?.dataset.active!=='1'&&isReady(),45000);
+  go('folder');
+  click('[data-do=checkpoint]');
+  await wait(()=>q('#versions')?.textContent.includes('159 rooms'),25000);
+  ok(true,'Saved a version with the source PDF');
+  await wait(isReady);
+  const restore=q('#versions [data-do=Restore]');
+  restore.click();
+  await wait(()=>q('#title')?.textContent==='Overview');
+  await wait(()=>q('#overviewPane .sheet-map polygon'),25000);
+  ok(true,'Restored drawing and room data');
+  status('FINISHED');
+}
+run().catch(e=>status('FAIL · '+e.message+'\n'+e.stack));
+</script></body></html>
+
+
+

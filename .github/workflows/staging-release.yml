@@ -1,0 +1,44 @@
+name: Manual staging release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: loadlens-staging-release
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      SITE_BUCKET: ${{ vars.STAGING_BUCKET }}
+      DISTRIBUTION_ID: ${{ vars.STAGING_DISTRIBUTION_ID }}
+      STAGING_URL: ${{ vars.STAGING_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify staging is configured
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          set -eu
+          test -n "$AWS_DEPLOY_ROLE_ARN"
+          test -n "$STAGING_BUCKET"
+          test -n "$STAGING_URL"
+          case "$STAGING_BUCKET" in loadlens-stage-*) ;; *) echo 'STAGING_BUCKET must start with loadlens-stage-' >&2; exit 2 ;; esac
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: gha-loadlens-staging
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Deploy, smoke test, and roll back on failure
+        run: node tools/release-staging.mjs
