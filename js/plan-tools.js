@@ -11,7 +11,7 @@ export function createPlanTools({ state, el, $, setStatus, saveSoon, saveNow, re
   unitsSys, addRooms, closeDetail, deleteRoom, ensureTableRoom, ensureUndoDeleteButton, loadTraceModule,
   loadAutotraceModule, loadScaleCalModule, newId, normalizePlanMode, openDetail, pickerRooms, roomOptionLabel,
   planMarkFittings, parseOne, onTableInput, updateLive, pdfjs, createPlanGestures,
-  fmt, fmtArea, areaUnit, esc, normalizeRoom, NON_AC_WORDS, track }) {
+  fmt, fmtArea, areaUnit, esc, normalizeRoom, NON_AC_WORDS, track, drawingStoreKey = 'current' }) {
 const plan = {
   mods: null, viewer: null, overlay: null, bytes: null, traceBytes: null,
   page: 1, pages: 1, wired: false, unavailable: false,
@@ -759,7 +759,7 @@ const traceTools = createPlanTraceTools({ state, el, plan, setStatus, renderAll,
   setScaleFixUsedDrawing: (v) => { scaleFixUsedDrawing = v; }, fmt, roomById, normalizeRoom,
   planApplyScale, planMarkFittings, planSyncFillButton: (...a) => planSyncFillButton(...a),
   planPlaceAllRooms, passLabel, getPlanSetupGen: () => planSetupGen, rehydratePositions, track,
-  sameDrawingKey });
+  sameDrawingKey, drawingStoreKey });
 const { lineSegmentsForPage, segmentsInBox, ringFor, largestRing, traceReasonBucket, bump,
   positionedRooms, drawingBytesForTrace, nextFrame, planTraceBusy, placePlanProgress,
   planProgressShow, planProgressCount, planProgressIndeterminate, planProgressHide,
@@ -1002,7 +1002,7 @@ async function storeDrawing(bytes, name) {
   try {
     const mod = await import('./drawstore.js');
     // owned: true — this buffer is our own private copy, so it need not be copied again
-    const res = await mod.putDrawing({ name: name || 'drawing.pdf', bytes, page: plan.page, owned: true });
+    const res = await mod.putDrawing({ name: name || 'drawing.pdf', bytes, page: plan.page, owned: true }, drawingStoreKey);
     if (res.ok) {
       plan.stored = true;
     } else if (res.reason === 'too-big') {
@@ -1023,13 +1023,13 @@ async function restoreDrawing() {
   if (!el.planCard) return;
   try {
     const mod = await import('./drawstore.js');
-    const rec = await mod.getDrawing();
+    const rec = await mod.getDrawing(drawingStoreKey);
     if (!rec) return;
     // magic bytes: never hand pdf.js something that is not a PDF, and never keep a bad one (a stored
     // HTML error page once reached this path and surfaced as "Invalid PDF structure")
     const head = new Uint8Array(rec.bytes.slice(0, 5));
     const isPdf = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46 && head[4] === 0x2d;
-    if (!isPdf) { await mod.clearDrawing(); return; }
+    if (!isPdf) { await mod.clearDrawing(drawingStoreKey); return; }
     await openPlan(rec.bytes, {
       name: rec.name,
       page: rec.page || state.project.planPage,
@@ -1073,7 +1073,7 @@ async function unloadPlan() {
   // (now empty) table. Never fatal: a browser without IndexedDB costs nothing here.
   try {
     const mod = await import('./drawstore.js');
-    await mod.clearDrawing();
+    await mod.clearDrawing(drawingStoreKey);
   } catch (err) { /* nothing stored, or no store */ }
 }
 
@@ -1098,7 +1098,7 @@ async function rehydratePositions() {
   let rec = null;
   try {
     const mod = await import('./drawstore.js');
-    rec = await mod.getDrawing();
+    rec = await mod.getDrawing(drawingStoreKey);
   } catch (err) {
     rec = null;
   }

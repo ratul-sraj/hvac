@@ -6,7 +6,8 @@ export function createPlanTraceTools(ctx) {
     pdfjs, planCalibrateScale, planShowScaleConfidence, scaleBannerText, planShowScaleFix,
     planHideScaleFix, planOfferScale, getScaleFixUsedDrawing, setScaleFixUsedDrawing,
     fmt, roomById, normalizeRoom, planApplyScale, planMarkFittings, planSyncFillButton,
-    planPlaceAllRooms, passLabel, getPlanSetupGen, rehydratePositions, track, sameDrawingKey } = ctx;
+    planPlaceAllRooms, passLabel, getPlanSetupGen, rehydratePositions, track, sameDrawingKey,
+    drawingStoreKey = 'current' } = ctx;
 const TRACE_PX_PER_PT = 2;      // raster resolution the module was measured at (see trace.js)
 const TRACE_THICKNESS = 2;      // wall stroke, in raster pixels
 
@@ -86,7 +87,7 @@ async function drawingBytesForTrace() {
   if (mem && mem.byteLength) return { bytes: mem };
   try {
     const mod = await import('./drawstore.js');
-    const rec = await mod.getDrawing();
+    const rec = await mod.getDrawing(drawingStoreKey);
     if (rec && rec.bytes && rec.bytes.byteLength) return rec;
   } catch (err) { /* no store: fall through to null */ }
   return null;

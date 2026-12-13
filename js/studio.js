@@ -68,11 +68,12 @@ export function studio(api){
     <div class="rail-foot">${nav('folder')}${button('theme','Theme','moon','navitem')}<a class="action navitem" href="help.html" target="_blank">${icon('help')}<span>Help</span></a></div>
   </aside>
   <div id="desk">
-    <header id="deskbar">${button('toggle','Toggle navigation','menu','square')}<div id="projectTitle"></div><span id="saveFlag" role="status">Local draft</span>
+    <header id="deskbar">${button('toggle','Toggle navigation','menu','square')}<div id="projectTitle"></div><span id="saveFlag" role="status">${api.homeDemo?'Temporary demo':'Local draft'}</span>
     <div class="spacer"></div>${button('undo','Undo','left','square')}${button('redo','Redo','right','square')}${button('reports','Export','down','primary')}</header>
     <nav id="miniNav" aria-label="Quick access">${['overview','plan','rooms','review','results'].map(id=>button(id,views[id],id)).join('')}</nav>
     <div id="page">
     <div id="heading"><div><div class="overline" id="place"></div><h1 id="title"></h1></div><div class="spacer"></div><div id="actions"></div></div>
+    <div id="demoNotice" class="paper" role="note" ${api.homeDemo?'':'hidden'}><strong>Temporary sample.</strong> Changes stay in this demo and do not replace your saved work. Reloading starts a fresh sample. To keep a copy, open Projects and choose Save version, or export the project. <a href="app.html">Return to my draft</a>.</div>
     <div id="gate"></div><div id="metrics"></div>
     <section id="welcome" class="paper"><div class="intro"><span class="overline">Start a project</span><h2>Calculate cooling loads<br>from your floor plan.</h2>
     <p>Import a drawing or room schedule, review the rooms and export your estimate.</p>
@@ -115,7 +116,7 @@ export function studio(api){
     view=id;pick=Math.min(Math.max(0,pick),Math.max(0,s.rooms.length-1));limit=60;
     root.classList.remove('show-nav','focus-plan');
     document.body.dataset.view=view;
-    try{sessionStorage.setItem('ll.view',id)}catch{}
+    if(!api.homeDemo)try{sessionStorage.setItem('ll.view',id)}catch{}
     paint();
     window.scrollTo(0,0);
     if(view==='plan')requestAnimationFrame(async()=>{
@@ -149,6 +150,10 @@ export function studio(api){
   function paint(){
     if(!s.rooms.length&&view==='review')$('#studioModal').close();
     const calc=currentCalc(),t=calc.totals,n=s.rooms.length;
+    const detected=s.rooms.filter(r=>r.at&&Number.isFinite(Number(r.at.x))&&Number.isFinite(Number(r.at.y)));
+    const detectedAreas=detected.filter(r=>Number(r.area)>0&&!r.areaUnknown).length;
+    const outlined=detected.filter(r=>Array.isArray(r.poly)&&r.poly.length>2).length;
+    const missingDetectedAreas=Math.max(0,detected.length-detectedAreas);
     const checks=review(s.rooms,calc),count=checks.filter(c=>c.needs).length;
     if(pick>=n)pick=0;
     const empty=!n&&view==='overview',overview=view==='overview',reviewing=view==='review',hasPlan=!sections.plan.classList.contains('hidden');
@@ -172,11 +177,15 @@ export function studio(api){
     $('#metrics').hidden=!n;
     $('#metrics').innerHTML=metrics.map(([k,v,u])=>`<div><small>${k}</small><b>${v} <span>${u}</span></b></div>`).join('');
     if(!$('#overviewPane').hidden){
+      const detectionSummary=overview&&detected.length?`<article class="paper room-summary" role="status">
+        <div><strong>${detected.length} room labels detected</strong><span> · ${outlined} outlined · ${detectedAreas} have an area · ${t.rooms} included in the cooling load</span></div>
+        ${missingDetectedAreas?`<p>${missingDetectedAreas} detected labels still have no area, so those rows do not add to the load. Enter an area in Rooms, or use Fill areas when the drawing has room outlines.</p>`:'<p>Every detected label has an area available.</p>'}
+      </article>`:'';
       const mapped=overview&&!hasPlan&&s.rooms.some(r=>r.diagram);
       const showSheet=overview&&(hasPlan||s.rooms.some(r=>r.cadOutline));
       const map=mapped?`<article class="paper map"><div class="line"><h2>Office floor</h2><div class="spacer"></div>${button('color',mode==='heat'?'Show review':'Show loads')}</div><div class="gridpaper">${diagram(s.rooms,calc,pick,mode)}</div>
         <div class="mapkey">Illustrative layout · ${mode==='heat'?'<span class="ramp"></span> Low to high TR':'Amber · Needs review &nbsp; Mint · Reviewed'}</div></article>`:'';
-      $('#overviewPane').innerHTML=`<div class="board"><div>${map}${showSheet?`<div class="paper line jump">${hasPlan?button("plan","Open drawing","plan")+button("focus","Full screen","expand"):""}${button("color",mode==="heat"?"Show review":"Show loads")}</div>`:''}
+      $('#overviewPane').innerHTML=`${detectionSummary}<div class="board"><div>${map}${showSheet?`<div class="paper line jump">${hasPlan?button("plan","Open drawing","plan")+button("focus","Full screen","expand"):""}${button("color",mode==="heat"?"Show review":"Show loads")}</div>`:''}
         <article class="paper register"><div class="line"><h2>${reviewing?'Review queue':'Room schedule'}</h2><span class="spacer"></span>${reviewing?button('next','Next issue','arrow'):button('rooms','Edit table','rooms')}</div>
         <div class="line filters"><input id="studioFind" type="search" placeholder="Search rooms or levels" aria-label="Search rooms or levels"><select id="studioFilter" aria-label="Review status">
         ${Object.entries({all:'All rooms',needs:'Needs review',missing:'Area required',check:'Check inputs',ok:'Reviewed',excluded:'Excluded'}).map(([k,v])=>`<option value="${k}" ${filter===k?'selected':''}>${v}</option>`).join('')}</select></div>
@@ -323,7 +332,7 @@ export function studio(api){
   window.addEventListener('ll-save',e=>{
     const ok=e.detail;
     link.queue();
-    $('#saveFlag').textContent=ok?'Saved locally':'Save failed · Export JSON';
+    $('#saveFlag').textContent=ok?(api.homeDemo?'Saved in this demo':'Saved locally'):'Save failed · Export JSON';
     $('#saveFlag').classList.toggle('failed',!ok);
     remember();
     if(s.rooms.length!==prevCount&&s.rooms.length>0&&['import','overview'].includes(view)&&!s.ui.busy){filter='all';go('overview')}
@@ -397,7 +406,7 @@ export function studio(api){
   let first='overview';
   try{
     document.body.classList.toggle('night',localStorage.getItem('ll.night')==='1');
-    first=sessionStorage.getItem('ll.view')||first;
+    if(!api.homeDemo)first=sessionStorage.getItem('ll.view')||first;
   }catch{}
   const intro=$('.plan-intro');
   const help=document.createElement('details');

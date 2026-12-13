@@ -218,7 +218,11 @@ async function planMarkFittings(regions, pageRooms, where) {
 /* ------------------------------------------------------------------ */
 
 // KEEP the old brand in this key: renaming it would throw away every user's saved project.
-const STORAGE_KEY = 'webhvac.state.v1';
+const HOME_DEMO = (() => {
+  try { return new URLSearchParams(location.search).get('go') === '1'; } catch { return false; }
+})();
+const STORAGE_KEY = HOME_DEMO ? 'webhvac.home-demo.v1' : 'webhvac.state.v1';
+const DRAWING_STORE_KEY = HOME_DEMO ? 'home-demo' : 'current';
 const NUM_FIELDS = ['area', 'height', 'people', 'light', 'equip', 'extWall', 'glass', 'partition'];
 
 const state = {
@@ -1479,6 +1483,7 @@ const planTools = createPlanTools({
   pickerRooms: (...a) => table.pickerRooms(...a), roomOptionLabel: (...a) => table.roomOptionLabel(...a),
   planMarkFittings, parseOne, onTableInput,
   updateLive, pdfjs, createPlanGestures, fmt, fmtArea, areaUnit, esc, normalizeRoom, NON_AC_WORDS, track,
+  drawingStoreKey: DRAWING_STORE_KEY,
 });
 const { sameDrawingKey, ensurePlanModules, planScaleDenom, planRoomAreaText, planHintText, planSync, planRenderGeometry, drawingIdentity, polyIsStale, rectIsStale, staleShapeRooms, ensureStaleShapesButton, updateStaleShapesButton, planAnnounceStaleShapes, removeStaleShapes, planSelectRoom, scrollRowIntoView, flashTableRow, roomDenom, roomById, undoBegin, undoCommit, undoPush, undoPlanEdit, planRoomMoved, planRoomMoveEnd, planDeleteRoom, planPlaceAllRooms, planClearPlaced, lineSegmentsForPage, segmentsInBox, ringFor, largestRing, traceReasonBucket, bump, positionedRooms, drawingBytesForTrace, nextFrame, planTraceBusy, placePlanProgress, planProgressShow, planProgressCount, planProgressIndeterminate, planProgressHide, planButtonWorking, yieldToBrowser, planTraceOutlines, roomsHavePlanGeometry, maybeAutoSetupPlan, planAutoSetup, planAutoSetupStatus, planShowScaleFix, planHideScaleFix, planCalibrateScale, scaleBannerText, planShowScaleConfidence, planOfferScale, isPresetScale, planRenderScaleOptions, planApplyCustomScale, planAskCustomScale, passLabel, planTraceClear, roomHasArea, fillableRooms, fillReasonWords, fillReasonSummary, planSyncFillButton, planUndoFill, planApplyFill, planFillSignature, planFillAreas, planLevelForPage, areaIsTyped, isDrawnPolyRoom, roomHasShape, shapeRing, shapePage, setRoomRing, drawnPolyArea, ringAreaIfUsable, planConvertRectToPoly, planFitShapeToWalls, planDrawShape, planShowShapeChooser, planHideShapeChooser, planCommitShape, planDetachShape, planMoveShapeTo, planDrawRoom, planCreateShapeRoom, planApplyScale, storeDrawing, restoreDrawing, unloadPlan, normalizeRoomName, rehydratePositions, planGoTo, planZoomBy, planFitWidth, planSetMode, reserveTotalsBar, planWire, openPlan, plan, scaleFixUsedDrawing, DRAWING_ID_SAMPLE, btnStaleShapes, rowFlashTimer, undoStack, UNDO_DEPTH, pendingUndo, cloneRooms, TRACE_PX_PER_PT, TRACE_THICKNESS, yieldChannel, yieldResolvers, CUSTOM_SCALE_VALUE, CUSTOM_SCALE_MAX, FILL_REASON_WORDS, lastFill, FIT_BUBBLE_M, FIT_PRUNE_M, zoomBusy, zoomFactor, planAutoSetupDone, planDebugSnapshot, hasPendingShape, invalidatePlanSetup } = planTools;
 
@@ -1788,18 +1793,24 @@ async function bootPlan() {
   try { params = new URLSearchParams(location.search); } catch (err) { params = null; }
   const wantsExample = !!params && params.get('go') === '1';
 
-  let stored = null;
-  try {
-    const mod = await import('./drawstore.js');
-    stored = await mod.getDrawing();
-  } catch (err) { stored = null; }   // no drawstore: treat as nothing saved
-
-  if (stored) { await restoreDrawing(); return; }          // (1) the visitor's own drawing
-  if (wantsExample && !state.rooms.length) {               // (2) the landing page's worked example
+  // A landing-page demo is always a clean, isolated example. Its saved state and PDF use dedicated
+  // demo keys, so starting one never restores over or replaces the visitor's ordinary draft/drawing.
+  if (wantsExample) {
+    if (HOME_DEMO) {
+      try { const mod = await import('./drawstore.js'); await mod.clearDrawing(DRAWING_STORE_KEY); } catch {}
+    }
     loadSample(params.get('sample') || undefined);
     return;
   }
-  // (3) a plain first visit: leave the empty calculator alone
+
+  let stored = null;
+  try {
+    const mod = await import('./drawstore.js');
+    stored = await mod.getDrawing(DRAWING_STORE_KEY);
+  } catch (err) { stored = null; }   // no drawstore: treat as nothing saved
+
+  if (stored) { await restoreDrawing(); return; }          // a plain visit restores the visitor's own drawing
+  // A plain first visit remains empty; only the explicit homepage link starts a demo.
 }
 
 let hadStoredProject = false;
@@ -1808,6 +1819,8 @@ function start() {
   initDropoffTracking();   // the one left_page signal, on the way out
   track('app_open');   // once per page load — the calculator was opened
   fillCountrySelect();
+  // A repeated homepage-demo visit must start clean, but never touch the normal project key.
+  if (HOME_DEMO) { try { localStorage.removeItem(STORAGE_KEY); } catch {} }
   const restored = loadStored();
   hadStoredProject = restored;
   syncProjectInputs();
@@ -1844,5 +1857,5 @@ window.webhvac = {
   toCsv, calcRoom, normalizeRoom, planMoveShapeTo, planDetachShape, planPlaceAllRooms, planClearPlaced, planTraceOutlines, planTraceClear, planFillAreas, planUndoFill, plan, planDrawShape, planCommitShape, planShowShapeChooser, setUnits, detectUnits: (...a) => detectUnits(...a), planAutoSetup, maybeAutoSetupPlan, roomsHavePlanGeometry, planAutoSetupDone };
 
 import {studio} from './studio.js';
-if(!new URLSearchParams(location.search).has('classic'))studio({state,plan,currentCalc,renderAll,saveNow,saveSoon,syncProjectInputs,openDetail,closeDetail,clearDeleteUndo,handleFiles,basisGate,download,safeName,unloadPlan,openPlan,drawingIdentity,drawingBytesForTrace,planFitWidth,planRevealRoom,renderTable,ensureTableRoom,addRooms,stopImport,restored:hadStoredProject,
+if(!new URLSearchParams(location.search).has('classic'))studio({state,plan,currentCalc,renderAll,saveNow,saveSoon,syncProjectInputs,openDetail,closeDetail,clearDeleteUndo,handleFiles,basisGate,download,safeName,unloadPlan,openPlan,drawingIdentity,drawingBytesForTrace,planFitWidth,planRevealRoom,renderTable,ensureTableRoom,addRooms,stopImport,restored:hadStoredProject,homeDemo:HOME_DEMO,
   confirmed:p=>basisStats(savedBasis(p,basisClimate(p),{perType:BASIS_PER_TYPE})).complete});

@@ -75,7 +75,7 @@ export function isSupported() {
  * @param {{name?: string, bytes: ArrayBuffer|Uint8Array, page?: number}} rec
  * @returns {Promise<{ok: boolean, reason?: string, size?: number}>} never rejects
  */
-export async function putDrawing(rec) {
+export async function putDrawing(rec, key = KEY) {
   if (!supported()) return { ok: false, reason: 'unsupported' };
   const bytes = rec && rec.bytes;
   if (!bytes) return { ok: false, reason: 'empty' };
@@ -93,7 +93,7 @@ export async function putDrawing(rec) {
   try {
     db = await openDb();
     await tx(db, 'readwrite', (store) => {
-      store.put({ name: (rec && rec.name) || 'drawing.pdf', size, page: (rec && rec.page) || 1, savedAt: Date.now(), bytes: buf }, KEY);
+      store.put({ name: (rec && rec.name) || 'drawing.pdf', size, page: (rec && rec.page) || 1, savedAt: Date.now(), bytes: buf }, key || KEY);
     });
     return { ok: true, size };
   } catch (err) {
@@ -109,14 +109,14 @@ export async function putDrawing(rec) {
  * Read the stored drawing back.
  * @returns {Promise<{name: string, bytes: ArrayBuffer, page: number, savedAt: number, size: number}|null>}
  */
-export async function getDrawing() {
+export async function getDrawing(key = KEY) {
   if (!supported()) return null;
   let db;
   try {
     db = await openDb();
     const rec = await new Promise((resolve, reject) => {
       const t = db.transaction(STORE, 'readonly');
-      const req = t.objectStore(STORE).get(KEY);
+      const req = t.objectStore(STORE).get(key || KEY);
       req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => reject(req.error || new Error('read failed'));
     });
@@ -130,12 +130,12 @@ export async function getDrawing() {
 }
 
 /** Forget the stored drawing (used when the user clears everything). */
-export async function clearDrawing() {
+export async function clearDrawing(key = KEY) {
   if (!supported()) return false;
   let db;
   try {
     db = await openDb();
-    await tx(db, 'readwrite', (store) => store.delete(KEY));
+    await tx(db, 'readwrite', (store) => store.delete(key || KEY));
     return true;
   } catch (err) {
     return false;
