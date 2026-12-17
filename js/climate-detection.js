@@ -129,6 +129,7 @@ export function createClimateDetection({
   // rather than silently relabelled as some other city's climate. A COUNTRY-level match keeps the
   // country's own name in the dropdown (the country IS known) and marks the city as country-level.
   function applyDetectedClimate(match, loc) {
+    delete state.project.worldWeather;
     const known = loc.city ? CLIMATES[loc.city] : null;
     if (known) {
       state.project.country = known.country;
@@ -214,7 +215,7 @@ export function createClimateDetection({
         if (fb) { loc = fb; match = resolveClimate(fb.country, fb.region, fb.city); }
       }
       if (!loc || !match || !match.matched || !Number.isFinite(match.db) || !Number.isFinite(match.wb)) return;
-      if (isDismissedFor(loc)) return;
+      if (state.project.worldWeather || isDismissedFor(loc)) return;
       if (!hadStoredProject || outdoorFieldsEmpty()) {
         applyDetectedClimate(match, loc);
         showGeoNote(loc, match, 'filled');

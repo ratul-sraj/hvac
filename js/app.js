@@ -1,3 +1,5 @@
+import {wireWorld} from './world-weather.js';
+import {CLIMATE_TABLE} from './climates.js';
 import { createPlanTools } from './plan-tools.js';
 import { createSummaryModule } from './app-summary.js';
 import { createTableModule } from './app-table.js';
@@ -603,14 +605,31 @@ function loadStored() {
 /* project settings panel                                             */
 /* ------------------------------------------------------------------ */
 
+let resetWeather;
+function showWeather(){
+  const info=document.getElementById('world-current');
+  const p=state.project;
+  info.hidden=!p.worldWeather;
+  info.textContent=p.worldWeather ? [p.city,p.country,p.worldWeather.station || p.worldWeather.why,
+    p.outDb+' °C DB / '+p.outWb+' °C WB','Check local conditions before sizing.'].join(' · ') : '';
+}
+function clearWeather(){
+  resetWeather?.();
+  delete state.project.worldWeather;
+  if(state.project.basis){
+    delete state.project.basis.outDb;
+    delete state.project.basis.outWb;
+  }
+  showWeather();
+}
 function fillCountrySelect() {
-  projInput('country').innerHTML = Object.keys(COUNTRIES)
+  projInput('country').innerHTML = [...new Set([...Object.keys(COUNTRIES),...Object.keys(CLIMATE_TABLE)])].sort()
     .map((c) => `<option value="${esc(c)}">${esc(c)}${c === 'Custom' ? ' (type your own DB / WB)' : ''}</option>`)
     .join('');
 }
 
 function citiesOf(country) {
-  return Object.keys(COUNTRIES[country] || {}).sort((a, b) => a.localeCompare(b));
+  return [...new Set([...Object.keys(COUNTRIES[country] || {}),...Object.keys(CLIMATE_TABLE[country]?.cities || {})])].sort((a, b) => a.localeCompare(b));
 }
 
 // Fill the city list for the selected country and keep the stored city if possible.
@@ -628,7 +647,8 @@ function fillCitySelect() {
 
 // Copy the climate table values of the selected city into the outdoor DB / WB inputs.
 function applyClimate() {
-  const cl = CLIMATES[state.project.city];
+  clearWeather();
+  const cl = COUNTRIES[state.project.country]?.[state.project.city] || CLIMATE_TABLE[state.project.country]?.cities?.[state.project.city];
   if (cl && state.project.country !== 'Custom') {
     state.project.outDb = cl.db;
     state.project.outWb = cl.wb;
@@ -640,6 +660,7 @@ function applyClimate() {
 // Old saved projects have no country: take it from the flat CLIMATES table (city -> country).
 // If a saved country does not contain the saved city, the city wins (the country was changed by hand).
 function inferCountry(proj) {
+  if(proj.worldWeather || CLIMATE_TABLE[proj.country]?.cities?.[proj.city])return proj.country;
   const list = proj.country ? COUNTRIES[proj.country] : null;
   if (list && list[proj.city]) return proj.country;
   const cl = CLIMATES[proj.city];
@@ -657,6 +678,12 @@ function mergeProject(saved) {
 }
 
 function syncProjectInputs() {
+  resetWeather?.();
+  fillCountrySelect();
+  if(state.project.worldWeather && !Array.from(projInput('country').options).some(o=>o.value===state.project.country)){
+    projInput('country').add(new Option(state.project.country,state.project.country));
+  }
+  showWeather();
   for (const [key, kind] of PROJ_FIELDS) {
     const input = projInput(key);
     if (!input) continue;
@@ -684,7 +711,14 @@ function readProjectInput(key, kind) {
 
 // If the user types his own outdoor values, the climate becomes "Custom".
 function checkCustomClimate() {
-  const cl = CLIMATES[state.project.city];
+  resetWeather?.();
+  if(state.project.worldWeather){
+    const p=state.project;
+    p.worldWeather={indicative:true,why:'Manually edited outdoor conditions'};
+    showWeather();
+    return;
+  }
+  const cl = CLIMATES[state.project.city] || CLIMATE_TABLE[state.project.country]?.cities?.[state.project.city];
   if (!cl) return;
   if (Math.abs(cl.db - state.project.outDb) < 0.001 && Math.abs(cl.wb - state.project.outWb) < 0.001) return;
   state.project.country = 'Custom';
@@ -1575,6 +1609,15 @@ const upload = createUploadModule({ state, el, setProgress, setStatus, loadSched
 const { handleFiles, stopImport, probeServer, updateParseWhere } = upload;
 
 function wire() {
+  resetWeather=wireWorld({state,apply(country,city,weather){
+    clearWeather();
+    el.geoNote?.classList.add('hidden');
+    Object.assign(state.project,{country,city,worldWeather:weather,outDb:weather.db,outWb:weather.wb});
+    syncProjectInputs();
+    renderAll();
+    afterProjectChange();
+    saveNow();
+  }});
   // project inputs
   for (const [key, kind] of PROJ_FIELDS) {
     const input = projInput(key);
@@ -1592,6 +1635,8 @@ function wire() {
 
   projInput('country').addEventListener('change', () => {
     state.project.country = projInput('country').value;
+    fillCountrySelect();
+    projInput('country').value=state.project.country;
     const cities = citiesOf(state.project.country);
     if (state.project.country === 'Custom') state.project.city = 'Custom';
     else if (state.project.country === 'India' && cities.includes('Kochi')) state.project.city = 'Kochi';
@@ -1604,7 +1649,11 @@ function wire() {
 
   projInput('city').addEventListener('change', () => {
     state.project.city = projInput('city').value;
+    if(state.project.city==='Custom')state.project.country='Custom';
+    fillCountrySelect();
+    projInput('country').value=state.project.country;
     applyClimate();
+    fillCitySelect();
     afterProjectChange();
   });
 

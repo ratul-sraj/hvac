@@ -1,3 +1,4 @@
+import {CLIMATE_TABLE} from './climates.js';
 // Design basis panel and confirmation controller. State remains owned by app.js;
 // this module groups the basis UI and its state transitions.
 export function createDesignBasis({ state, el, CLIMATES, SPACE_TYPES, fmtValue, esc, BASIS_PER_TYPE,
@@ -18,6 +19,9 @@ export function createDesignBasis({ state, el, CLIMATES, SPACE_TYPES, fmtValue, 
 
 /** The climate row the app used, with its provenance — a station row is sourced, an estimate is not. */
 function basisClimate(project=state.project) {
+  if(project?.worldWeather)return project.worldWeather;
+  const station=CLIMATE_TABLE[project?.country]?.cities?.[project?.city];
+  if(station && station.db===project.outDb && station.wb===project.outWb)return station;
   const row = project?.city ? CLIMATES[project.city] : null;
   if (!row) return null;
   return {
