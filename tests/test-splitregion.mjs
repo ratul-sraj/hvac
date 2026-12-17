@@ -75,6 +75,14 @@ const twoRooms = (w, h) => [
     `NECK_MAX_M=${NECK_MAX_M}, cuts ${JSON.stringify(res.parts.map((p) => p.cuts.map((c) => +c.metres.toFixed(3))))}`);
 }
 
+// ------------------------------------------------------------------ 1c. a double-door opening between two solid room cores
+{
+  const { w, h, cells } = twoRoomGrid({ doorCells: doorCellsFor(1.4) });
+  const res = splitRegion({ cells, w, h, box: box(w, h), pxPerPt: PX, denom: DENOM, rooms: twoRooms(w, h) });
+  ok('a 1.4 m double-door between two enclosed rooms splits conservatively', acceptedParts(res).length === 2,
+    JSON.stringify(res.parts.map((p) => `${p.roomId}:${p.areaM2.toFixed(1)}m2:${p.cuts.map((c) => c.metres.toFixed(2))}m`)));
+}
+
 // ------------------------------------------------------------------ 2. a 6 m opening is refused
 {
   const door = doorCellsFor(6.0);                    // ~170 cells = 6.0 m

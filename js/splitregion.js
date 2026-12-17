@@ -214,6 +214,18 @@ function geodesicDilate(startCells, inPart, r, w, h) {
  *   The whole result is deterministic: same input -> byte-identical JSON.
  */
 export function splitRegion(p) {
+  const first = splitAtNeck(p);
+  // Only retry a single pair with no usable split. An explicit neck limit
+  // is authoritative. A wide passage or a narrow sliver must stay shared.
+  if (!p || p.neckMaxM != null || p.rooms?.length !== 2 || first?.parts.some(q=>q.accepted)) return first;
+  const retry = splitAtNeck({...p, neckMaxM:1.5});
+  if (retry?.parts.length !== 2 || !retry.parts.every(q =>
+    q.accepted && q.areaM2 >= 9 && q.cuts.length &&
+    q.cuts.every(c => c.metres <= 1.5 && c.metres <= Math.sqrt(q.areaM2)*0.45))) return first;
+  return retry;
+}
+
+function splitAtNeck(p) {
   const cells = Array.isArray(p && p.cells) ? p.cells : [];
   const w = p && p.w, h = p && p.h, box = p && p.box;
   const pxPerPt = (p && p.pxPerPt) || 2;

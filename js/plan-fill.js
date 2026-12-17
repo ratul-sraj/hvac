@@ -1,3 +1,4 @@
+import { doorwayJoins } from './doorways.js';
 import { round2 } from './planview.js';
 import { isStairwellName } from './autotrace.js';
 
@@ -16,7 +17,7 @@ function roomHasArea(r) {
 /** Named rooms that have no area yet and are not stairwells: the rooms this feature can fill.
  *  Stairwells are never conditioned (the owner's rule), so they are never even offered. */
 function fillableRooms() {
-  return state.rooms.filter((r) => r && r.name && !roomHasArea(r) && !isStairwellName(r.name));
+  return state.rooms.filter((r) => r && r.name && !r.dimensionHint && !r.unconfirmedLabel && !roomHasArea(r) && !isStairwellName(r.name));
 }
 
 /** The words a building-services engineer reads for one autotrace skip code (js/autotrace.js CODES).
@@ -66,7 +67,7 @@ function planSyncFillButton() {
     btn.setAttribute('aria-disabled', n ? 'false' : 'true');
     btn.title = n
       ? `Give ${n} named room${n === 1 ? '' : 's'} an area measured from the plan's own outlines`
-      : 'Every room already has an area, so there is nothing to fill from the drawing.';
+      : 'No further rooms are eligible for automatic measurement. Check unresolved labels and dimensions in Rooms.';
   }
   if (el.planFillUndo) el.planFillUndo.disabled = !(lastFill && lastFill.length);
 }
@@ -85,8 +86,9 @@ function planUndoFill() {
     if (s.area === null || s.area === undefined) delete room.area; else room.area = s.area;
     if (s.include === undefined) delete room.include; else room.include = s.include;
     if (s.areaUnknown) room.areaUnknown = true; else delete room.areaUnknown;
-    delete room.areaFromDrawing;
-    delete room.areaSource;
+    for(const [key,value] of Object.entries(s.geometry)){
+      if(value===undefined)delete room[key];else room[key]=value;
+    }
   }
   lastFill = null;
   renderAll();
@@ -107,6 +109,7 @@ function planApplyFill(assignments, reasonCount, info) {
     if (!room) continue;
     if (roomHasArea(room)) continue;      // paranoid re-check: never overwrite a real area
     filled.push({
+      geometry:Object.fromEntries(['poly','polyPage','polyDrawing','polyArea','openArea','areaSource','areaFromDrawing','areaTyped','pendingMeasurement'].map(k=>[k,room[k]])),
       id,
       area: room.area === undefined ? null : room.area,
       include: room.include,
@@ -121,7 +124,8 @@ function planApplyFill(assignments, reasonCount, info) {
     // A room with no area was left out of the load. Now it has one, switch it on by the SAME rule the
     // parser uses for a room that HAS an area (so a toilet/stairwell stays out) — otherwise filling
     // areas would change no total at all, which is the whole point of the feature.
-    room.include = !NON_AC_WORDS.test(room.name || '');
+    room.include = !info.reviewOnly && !NON_AC_WORDS.test(room.name || '');
+    if(info.reviewOnly)room.pendingMeasurement=true;
     // An OPEN AREA: the whole region went to this one name because the drawing does not draw its edge.
     // Recorded on the room so the table can mark it and offer to move the area to another name inside.
     if (a.openArea) room.openArea = a.openArea; else delete room.openArea;
@@ -167,6 +171,10 @@ function planApplyFill(assignments, reasonCount, info) {
     ? ` ${info.openAreas} of them had no edge drawn on the plan, so the whole area was given to ONE ` +
       `room - open that room's row to move the area to another name inside it.`
     : '';
+  if(info.reviewOnly){
+    setStatus('warn', `Found ${filled.length} possible room areas at 1:${info.denom}. Check the outlines in Rooms and tick Include in total for each confirmed space.`, 'plan');
+    return;
+  }
   setStatus('ok', `Filled ${filled.length} area${filled.length === 1 ? '' : 's'} from the drawing ` +
     `(using ${info.passKey === 'mixed' ? 'the plan’s own wall lines' : passLabel([info.passKey])}).${tail}${pages} ` +
     `They now count in the load, unless the name means a space that is not cooled.${openNote} Undo puts them back.`, 'plan');
@@ -195,7 +203,7 @@ async function planFillAreas(opts) {
   }
   const fillable = fillableRooms();
   if (!fillable.length) {
-    setStatus('warn', 'Every room already has an area, so there is nothing to fill from the drawing. ' +
+    setStatus('warn', 'No further rooms are eligible for automatic measurement. Review missing areas in Rooms. ' +
       'An area is filled only when a single room name sits inside one closed outline the plan itself draws.', 'plan');
     return;
   }
@@ -222,7 +230,7 @@ async function planFillAreas(opts) {
       if (n) saveSoon();
     }
 
-    const denom = planScaleDenom();
+    let denom = planScaleDenom();
     let trace, auto;
     try { trace = await loadTraceModule(); } catch (err) { setStatus('err', (err && err.message) || String(err), 'plan'); return; }
     try { auto = await loadAutotraceModule(); } catch (err) { setStatus('err', (err && err.message) || String(err), 'plan'); return; }
@@ -246,6 +254,20 @@ async function planFillAreas(opts) {
       }
       const doc = await pdfjs.getDocument({ data: rec.bytes.slice(0), verbosity: 0 }).promise;
       try {
+        const autoRun=!!opts?.__auto;
+        const drawing=plan.drawingId;
+        if(autoRun){
+          const cal=await ctx.planCalibrateScale(pdfjs,doc,trace);
+          if(!opts.current() || drawing!==plan.drawingId)return;
+          if(!cal?.denom || ['none','conflict'].includes(cal.confidence)){
+            setStatus('warn','Check the drawing scale before using Fill areas. No areas were changed.','plan');
+            return;
+          }
+          const changed=denom!==cal.denom;
+          if(changed)ctx.applyDetectedScale(cal.denom);
+          denom=planScaleDenom();
+          ctx.planShowScaleConfidence(cal,changed);
+        }
         const fillIds = new Set(fillable.map((r) => r.id));
         const pages = [...new Set(fillable.map((r) => Number(r.page) || 1))].sort((a, b) => a - b);
         const assignments = new Map();     // roomId -> { areaM2, regionId }
@@ -263,7 +285,13 @@ async function planFillAreas(opts) {
 
         for (const p of pages) {
           if (p < 1 || p > doc.numPages) { pagesSkipped += 1; progDone += fillOnPage(p); tickFill(); continue; }
+          if(autoRun && !opts.current())return;
           const pg = await doc.getPage(p);
+          if(autoRun){
+            const {scaleTextEstimate}=await import('./scalecal.js');
+            const scales=scaleTextEstimate((await pg.getTextContent()).items).values;
+            if(!scales.length || scales.some(n=>n!==denom)){pagesSkipped++;continue;}
+          }
           const v = pg.view;
           const box = { x0: v[0], y0: v[1], x1: v[2], y1: v[3] };
           const opList = await pg.getOperatorList();
@@ -286,17 +314,21 @@ async function planFillAreas(opts) {
           // symbol hatch can outnumber the walls).
           const cands = trace.styleCounts(segs).slice(0, 3)
             .map(([key]) => ({ key, segs: trace.filterByStyle(segs, key) }));
-          cands.push({ key: 'all lines', segs });
+          if(!cands.some(c=>c.segs.length===segs.length)) cands.push({ key: 'all lines', segs });
+          const passBudget = cands.length + 1;
           let best = null;
           for (let ci = 0; ci < cands.length; ci += 1) {
             const c = cands[ci];
+            // Retry only the strongest style once. Keep the original result
+            // unless additional assignments preserve already measured rooms.
             const regions = (await trace.traceRegionsAsync({
               segments: c.segs, box, rooms: roomInput, denom,
               pxPerPt: TRACE_PX_PER_PT, thickness: TRACE_THICKNESS,
               closeGaps: trace.RECOMMENDED_CLOSE_GAPS,
+              rejectSheetFrame: true,
               splitShared: true,   // SPLITSHARED-ON: split a region holding several names at its door-width necks; unnamed halls go to nobody (js/splitregion.js)
             }, async (prog) => {
-              const pageFrac = (ci + (prog.total ? prog.done / prog.total : 1)) / cands.length;
+              const pageFrac = (ci + (prog.total ? prog.done / prog.total : 1)) / passBudget;
               const shown = Math.min(progTotal, progDone + Math.round(pageFrac * pageFillCount));
               planProgressCount(shown, progTotal, `Filling areas from the drawing - ${shown} of ${progTotal} rooms`);
               fillTick += 1;
@@ -320,8 +352,24 @@ async function planFillAreas(opts) {
             fittingIds = subZoneIds;
             const out = auto.matchRoomsToRegions({ rooms: roomInput, regions: matchRegions, options: { subZoneIds } });
             const n = out.assignments.filter((a) => fillIds.has(a.roomId)).length;
-            if (!best || n > best.n) best = { key: c.key, regions, out, n };
+            const trial = { key:c.key, regions, out, n, segs:c.segs, subZoneIds };
+            if (c.retry) {
+              const byRoom = new Map(out.assignments.map(a=>[a.roomId,a.areaM2]));
+              const stable = best.out.assignments.every(a=>
+                Math.abs(byRoom.get(a.roomId)/a.areaM2-1) <= .02);
+              const preserved = best.regions.filter(r=>r.source==='open-area').every(r=>
+                regions.some(q=>q.source==='open-area' && q.roomId===r.roomId &&
+                  Math.abs(q.areaM2/r.areaM2-1)<=.02));
+              if (stable && preserved && n>best.n) best=trial;
+            } else {
+              if (!best || n>best.n) best=trial;
+              if (ci===cands.length-1 && best.n<pageFillCount) {
+                const joins=doorwayJoins(best.segs,denom);
+                if (joins.length) cands.push({key:best.key,segs:best.segs.concat(joins),retry:true});
+              }
+            }
           }
+          fittingIds = best.subZoneIds;
           progDone += pageFillCount; tickFill();
           pagesRead += 1;
           regionsTotal += best.regions.length;
@@ -374,6 +422,10 @@ async function planFillAreas(opts) {
             const pick = insideList.filter((x) => x.id != null && !isFit(x.id))
               .sort((a, b) => (b.areaM2 || 0) - (a.areaM2 || 0))[0];
             const targetId = (r.roomId != null && !isFit(r.roomId)) ? r.roomId : (pick && pick.id);
+            // A sheet frame can enclose an entire page of unrelated labels.
+            // Never treat that background as one open-plan room.
+            const pageArea = trace.pt2ToM2((box.x1-box.x0)*(box.y1-box.y0),denom);
+            if (r.areaM2 > pageArea*.60 && insideList.length >= 4) continue;
             if (targetId == null || !fillIds.has(targetId) || assignments.has(targetId)) continue;
             assignments.set(targetId, {
               areaM2: round2(r.areaM2), regionId: r.id,
@@ -389,7 +441,9 @@ async function planFillAreas(opts) {
 
         const openAreas = [...assignments.values()].filter((a) => a.openArea).length;
 
+        if(drawing!==plan.drawingId || denom!==planScaleDenom() || (autoRun && !opts.current()))return;
         planApplyFill(assignments, reasonCount, {
+          reviewOnly:autoRun,
           fillable: fillable.length, pagesRead, pagesSkipped, regionsTotal, passKey, denom, openAreas,
         });
       } finally {

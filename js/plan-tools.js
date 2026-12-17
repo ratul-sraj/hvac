@@ -1,3 +1,4 @@
+import {wireBoundaryPick} from './boundary-pick.js';
 import { areaFromRect, normalizeRect, rectIsUsable, rectToViewBox, viewPointToPdf, roomFromRect, dimsFromRect, round2, isDrawnRoom, rectFromLabel, isPlacedRoom, pdfPointToView, DRAWING_SCALES, DEFAULT_SCALE_DENOM } from './planview.js';
 import { polyAreaM2, ringIsUsable, ringBBox, roundRing } from './polyshape.js';
 import { createPlanFillTools } from './plan-fill.js';
@@ -810,6 +811,14 @@ async function planAutoSetup() {
   const prior = (el.planStatus && !el.planStatus.classList.contains('hidden'))
     ? el.planStatus.textContent.replace(/\s+/g, ' ').trim() : '';
   try {
+    // One new upload only. Saved work, sample loads, mixed schedules and
+    // unscaled drawings retain the manual workflow.
+    if(plan.freshPlan && !state.rooms.some(roomHasArea) &&
+       state.rooms.some(r=>r.at && !r.unconfirmedLabel && !r.dimensionHint)){
+      plan.freshPlan=false;
+      await planFillAreas({__auto:true, current:()=>gen===planSetupGen});
+      return;
+    }
     await planPlaceAllRooms({ __auto: true, __gen: gen });
     if (gen !== planSetupGen) return;      // superseded between the steps: touch nothing more
     const placed = state.rooms.filter(isPlacedRoom).length;
@@ -908,7 +917,8 @@ const fillTools = createPlanFillTools({ state, el, plan, NON_AC_WORDS, setStatus
   planScaleDenom, loadTraceModule, loadAutotraceModule, planMarkFittings, planProgressShow,
   planProgressIndeterminate, nextFrame, drawingBytesForTrace, pdfjs, lineSegmentsForPage,
   segmentsInBox, TRACE_PX_PER_PT, TRACE_THICKNESS, planProgressCount, yieldToBrowser,
-  planProgressHide, passLabel });
+  planProgressHide, passLabel, planCalibrateScale, planShowScaleConfidence,
+  applyDetectedScale:n=>{planOfferScale(n); if(el.planScale)el.planScale.value=String(n);planApplyScale(n);} });
 const { roomHasArea, fillableRooms, fillReasonWords, fillReasonSummary, planSyncFillButton,
   planUndoFill, planApplyFill, planFillSignature, planFillAreas } = fillTools;
 
@@ -1046,6 +1056,7 @@ async function restoreDrawing() {
  *  cannot bring back a sheet the table no longer describes. Called by Clear all rooms. Idempotent and
  *  safe when no drawing is open. */
 async function unloadPlan() {
+  resetBoundaryPick?.();
   planClearPreview();
   if (plan.overlay) { try { plan.overlay.destroy(); } catch (err) { /* ignore */ } }
   if (plan.viewer) { try { plan.viewer.destroy(); } catch (err) { /* ignore */ } }
@@ -1221,9 +1232,12 @@ function reserveTotalsBar() {
   document.body.style.paddingBottom = `${Math.max(h, 8)}px`;
 }
 
+let resetBoundaryPick;
 function planWire() {
   if (plan.wired) return;
   plan.wired = true;
+  resetBoundaryPick = wireBoundaryPick({el,plan,state,planScaleDenom,planSetMode,planDrawShape,
+    shapeTools,drawingBytesForTrace,pdfjs,loadTraceModule,lineSegmentsForPage});
   if (el.planScale) {
     planRenderScaleOptions();
     el.planScale.addEventListener('change', () => {
@@ -1264,6 +1278,9 @@ async function openPlan(bytes, opts) {
   const o = opts || {};
   // Give this drawing an identity BEFORE anything can detach or copy the bytes: every shape measured
   // from it is tagged with it, and the overlay paints only shapes that match the drawing now loaded.
+  resetBoundaryPick?.();
+  if(shapeTools.pendingShape?.picked)planCommitShape(null);
+  plan.freshPlan = !!o.freshPlan;
   plan.drawingId = drawingIdentity(bytes);
   plan.loaded = false;               // until the viewer has really shown it (set at the end of the try)
   scaleFixUsedDrawing = undefined;   // a different drawing has its own one-click scale fix
@@ -1292,7 +1309,7 @@ async function openPlan(bytes, opts) {
         workerUrl: pdfjs.GlobalWorkerOptions.workerSrc,
       });
       if (typeof plan.viewer.on === 'function') {
-        plan.viewer.on('pagechange', (e) => { if (e && e.page) { plan.page = e.page; planSync(); } });
+        plan.viewer.on('pagechange', (e) => { if (e && e.page) { resetBoundaryPick?.(); plan.page = e.page; planSync(); } });
         plan.viewer.on('rendered', () => {
           plan.page = (typeof plan.viewer.getCurrentPage === 'function') ? plan.viewer.getCurrentPage() : plan.page;
           if (plan.overlay) { plan.overlay.resize(); plan.overlay.render(); }

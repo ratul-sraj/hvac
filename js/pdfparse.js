@@ -504,6 +504,7 @@ const NOTE_WORD_RE = /[A-Za-z\u2019']+/g;
 function nonRoomNoteReason(str) {
   const s = clampStr(str);
   if (!s) return null;
+  if (/^(?:boundary line|ridge line|neighbouring context|rain water pipe|soil vent pipe|existing (?:walls?|removed|beam)|proposed (?:walls?|rooflight)|RWP|SVP|MH|electric meter|gas meter|manhole|GIA:|PROGRAMME:|DESCRIPTION:|floorplans|(?:ground|first|second|third) floor|\d+ bedroom semi-detached)$/i.test(s)) return "metadata";
   if (NOTE_META_RE.test(s)) return "metadata";
   if (NOTE_INSTRUCTION_RE.test(s)) return "instruction";
   const words = s.match(NOTE_WORD_RE) || [];
@@ -528,7 +529,33 @@ function nonRoomNoteReason(str) {
 }
 
 /** Rooms from drawing room tags: NAME line(s), NUMBER, AREA stacked top-to-bottom. */
+// A dimension in a sales schedule can be a maximum. Keep it separate from
+// measured area, drawing coordinates and the calculation until reviewed.
+function stackedDimensions(items) {
+  const byPage = new Map(), pairs = new Map();
+  const roomName = /^(?:bed(?:room)?|bath(?:room)?|en[ -]?suite|lounge|kitchen|dining|living|utility|wc|study|office|garage|hall|store|dressing|family|reception|meeting|conference|guest|playroom|pantry)\b/i;
+  const run = /^(\d+(?:\.\d+)?)\s*(mm|m)\s*[x×]\s*(\d+(?:\.\d+)?)\s*\2(?:\s*\([\d\s'″′"’.x×-]+\))?$/i;
+  for (const it of items) {
+    if (!byPage.has(it.page)) byPage.set(it.page, []);
+    if (roomName.test(it.str) && it.str.length <= 42) byPage.get(it.page).push(it);
+  }
+  for (const it of items) {
+    const m = run.exec(it.str);
+    if (!m) continue;
+    const scale = m[2].toLowerCase() === 'mm' ? 1000 : 1;
+    const length = +m[1] / scale, width = +m[3] / scale;
+    if (Math.min(length,width) < 0.6 || Math.max(length,width) > 40) continue;
+    const near = byPage.get(it.page).filter(n => Math.abs(n.x-it.x) <= it.h*0.55 &&
+      it.y-n.y >= it.h*0.7 && it.y-n.y <= it.h*1.9);
+    if (near.length !== 1) continue;
+    const label = near[0];
+    pairs.set(label, pairs.has(label) ? null : { length, width, area: +(length*width).toFixed(2) });
+  }
+  return pairs;
+}
+
 function parseLabels(items, levelByPage, warnings, usedSet) {
+  const hints = stackedDimensions(items);
   const areas = [];
   const candidates = [];
   for (const it of items) {
@@ -672,11 +699,20 @@ function parseLabels(items, levelByPage, warnings, usedSet) {
     const name = clampStr(parts.join(" "));
     if (!name || !/[A-Za-z]{2}/.test(name)) continue;   // a lone number / dimension is not a room
     const top = lines[0];
+    const hint = lines.length === 1 && hints.get(top);
     for (const c of lines) usedSet.add(c);
     rooms.push(makeRoom({
       name, number, areaUnknown: true, level: levelByPage.get(top.page) || "", source: "label", page: top.page,
-      at: top.atPdf ? { x: +top.atPdf.x.toFixed(2), y: +top.atPdf.y.toFixed(2) } : undefined,
+      at: !hint && top.atPdf ? { x: +top.atPdf.x.toFixed(2), y: +top.atPdf.y.toFixed(2) } : undefined,
     }));
+    const room = rooms[rooms.length - 1];
+    if (hint) room.dimensionHint = hint;
+    // On mixed sheets, short drawing references and construction notes
+    // must not become automatic flood-fill seeds. Keep them reviewable.
+    if ((areasOnPage.get(top.page) || 0) >= 3 && !hint &&
+        /^(?:(?!WC$|IT$|HR$|AC$|ST$)[A-Z]{1,2}$|(?:existing|proposed|all dimensions|all work|contractor|specified by|steel|boundary|boiler|skylights?|client:|svp|rwp|exact svp|position to|determined on|location is|changed to|facilitate)\b)/i.test(name)) {
+      room.unconfirmedLabel = true;
+    }
   }
 
   // Exclusions are auditable: one plain warning per page saying how many note lines were skipped
@@ -791,11 +827,15 @@ export function parseText(items) {
   const finalized = finalize(rooms, warnings);
   // Say plainly how many rooms came from names alone with no printed area, and what to do about it.
   // Same warnings channel the rest of the parser uses, so the app surfaces it with no new plumbing.
+  const hintsCount = finalized.filter(r => r.dimensionHint).length;
+  if (hintsCount) warnings.push(`${hintsCount} room dimensions found. Review the rectangular estimates before including them in the load.`);
   const unknownByPage = new Map();
   for (const r of finalized) if (r.areaUnknown) unknownByPage.set(r.page, (unknownByPage.get(r.page) || 0) + 1);
   for (const [page, n] of [...unknownByPage].sort((a, b) => a[0] - b[0]))
     warnings.push(
-      `Page ${page}: no printed areas found - ${n} room name${n > 1 ? "s" : ""} detected. ` +
+      (finalized.some(r => r.page === page && r.area > 0)
+        ? `Page ${page}: area missing for ${n} labels. `
+        : `Page ${page}: no printed areas found - ${n} room name${n > 1 ? "s" : ""} detected. `) +
       `Their areas are unknown, so they are left out of the load; set each area by tracing the plan ` +
       `or typing it in the table, then tick its Include box.`
     );

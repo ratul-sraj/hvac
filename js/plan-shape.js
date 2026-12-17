@@ -282,6 +282,7 @@ function planShowShapeChooser() {
     pickerRooms(null)
       .map((r) => `<option value="${esc(r.id)}">${esc(roomOptionLabel(r, { areaFallback: false }))}</option>`)
       .join('');
+  if(el.planShapeAssignClose)el.planShapeAssignClose.title='Keep as a new room';
   el.planShapeAssignRoom.value = '';
   el.planShapeAssign.classList.remove('hidden');
   if (plan.overlay) plan.overlay.render();
@@ -299,6 +300,25 @@ function planHideShapeChooser() {
  */
 function planCommitShape(roomId) {
   if (!pendingShape) return;
+  if(pendingShape.picked){
+    if(roomId==='__pending__'){
+      setStatus('warn','Choose an existing room or explicitly select a new room.','plan');
+      el.planShapeAssignRoom.focus();
+      return;
+    }
+    if(roomId==null || pendingShape.page!==plan.page || pendingShape.denom!==planScaleDenom()){
+      pendingShape=null;
+      planHideShapeChooser();
+      plan.overlay?.clearPendingRing?.();
+      plan.overlay?.render();
+      planSync();
+      setStatus('warn','Boundary discarded. No area changed.','plan');
+      return;
+    }
+    if(roomId && !roomById(roomId))return;
+    if(roomId && Number(roomById(roomId).area)>0 &&
+      !window.confirm('Replace the existing area and outline for this room?'))return;
+  }
   undoPush(roomId ? 'drawing that shape onto a row' : 'drawing a new room');
   const shape = pendingShape;
   pendingShape = null;
@@ -313,6 +333,11 @@ function planCommitShape(roomId) {
     room.source = 'drawn';
     room.scaleDenom = planScaleDenom();
     setRoomRing(room, shape.ring, shape.page);
+    if(shape.picked){
+      room.include=false;
+      room.pendingMeasurement=true;
+      room.areaSource=shape.scan?'scan':'picked';
+    }
     room.area = drawnPolyArea(room);
     delete room.areaTyped;      // the drawn shape now provides the area: edits follow the shape again
     delete room.areaUnknown;
@@ -320,7 +345,8 @@ function planCommitShape(roomId) {
     saveNow();
     planRenderGeometry();
     const delta = round2(room.area - before);
-    setStatus('ok', `${room.name || 'Room'} was given the drawn shape: its area is now ` +
+    if(shape.picked)setStatus('warn','Check the proposed area in Rooms before including it in the load.','plan');
+    else setStatus('ok', `${room.name || 'Room'} was given the drawn shape: its area is now ` +
       `${fmt(room.area, 1)} m² (${delta >= 0 ? '+' : ''}${fmt(delta, 1)} m²), and the load has ` +
       `changed with it. Its shape now comes from the drawing.`, 'plan');
     planSetMode('select');       // hand the user the new geometry, ready to reshape
@@ -474,6 +500,11 @@ function planCreateShapeRoom(shape) {
     source: 'drawn',
     include: true,
   };
+  if(shape.picked){
+    room.include=false;
+    room.pendingMeasurement=true;
+    room.areaSource=shape.scan?'scan':'picked';
+  }
   setRoomRing(room, shape.ring, page);
   room.area = drawnPolyArea(room);
   const res = addRooms([room]);
@@ -481,7 +512,8 @@ function planCreateShapeRoom(shape) {
   saveNow();
   planRenderGeometry();
   if (res.added) {
-    setStatus('ok', `${room.name} added — ${fmt(room.area, 1)} m² drawn on the plan at 1:${denom}. ` +
+    if(shape.picked)setStatus('warn','Proposed room added. Check its area and scale before including it in the load.','plan');
+    else setStatus('ok', `${room.name} added — ${fmt(room.area, 1)} m² drawn on the plan at 1:${denom}. ` +
       `Set its name, orientation and glazing below; the load already uses it. ` +
       `The tool is now on Select / edit so you can reshape it — pick Draw shape to draw the next room.`, 'plan');
     planSetMode('select');       // hand the user the new geometry, ready to reshape

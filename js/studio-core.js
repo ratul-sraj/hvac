@@ -14,7 +14,8 @@ export function office(){
   }));
 }
 export function issue(raw,r){
-  if(!(r.room.area>0))return ['missing','Area required'];
+  if(!(r.room.area>0))return ['missing',raw.dimensionHint?'Check dimensions':raw.unconfirmedLabel?'Check label':'Area required'];
+  if(raw.pendingMeasurement && !r.room.include)return ['check','Check outline'];
   if(!r.room.include)return ['excluded','Excluded'];
   if(r.warnings.length)return ['check','Check inputs'];
   if(raw.verified===signature(raw))return ['ok','Reviewed'];

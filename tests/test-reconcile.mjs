@@ -1,5 +1,5 @@
 // tests/test-reconcile.mjs — an area that cannot be checked must never read like one that was.
-import { reconcileAreas, reconcileRoom, reconcileLine, areaSources } from "../js/reconcile.js";
+import { reconcileAreas, reconcileRoom, reconcileLine, areaSources, reconcileGrossArea } from "../js/reconcile.js";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = "") => {
@@ -85,6 +85,11 @@ ok("it names the checkable count and the tolerance", /2 of 6 rooms/.test(line) &
 ok("it names the disagreement", /disagree by more than 5%/.test(line), line.slice(0, 200));
 ok("it names what could not be checked", /Not checkable/.test(line), line.slice(120, 260));
 console.log("\n   " + line + "\n");
+
+const gross = reconcileGrossArea([room({area:40,source:'drawn'}),room({id:'x',area:8,source:'drawn',include:false}),room({id:'m'})],42);
+ok('gross room measurement sum and exclusions', gross.measured===40 && gross.excluded===8 && gross.excludedCount===1);
+ok('gross flags missing and excess', gross.missingCount===1 && gross.excess===6);
+
 
 console.log("reconcile: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

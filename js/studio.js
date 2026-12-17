@@ -8,6 +8,7 @@ import {workbook} from './studio-export.js';
 import {office,review,signature,historyStack,comparison} from './studio-core.js';
 import {calcProject,DEFAULT_PROJECT} from './calc.js';
 import {esc,breakdown} from './report.js';
+import {reconcileGrossArea} from './reconcile.js';
 const $=s=>document.querySelector(s);
 const icons={
   overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -144,7 +145,7 @@ export function studio(api){
     ${factors.slice(0,6).map(x=>`<div class="barlabel"><span>${esc(x.label)}</span><b>${fmt(x.w,0)}</b></div><div class="track"><div style="width:${100*x.w/factors[0].w}%"></div></div>`).join('')}
     <p class="quiet">${r.warnings.map(esc).join(' ')} ${esc(raw.reviewNote)}</p>
     <div class="line">${button('edit','Edit room')}${button('detail','Breakdown')}${plan.loaded?button('locate','Locate on plan','plan'):''}</div>
-    ${c.status==='check'&&!r.warnings.length?button('approve','Mark reviewed','review','primary wide'):c.status==='missing'?button('edit','Enter area','add','primary wide'):c.status==='ok'?button('unverify','Reopen review') :''}
+    ${raw.pendingMeasurement?button('edit','Review outline','add','primary wide'):c.status==='check'&&!r.warnings.length?button('approve','Mark reviewed','review','primary wide'):c.status==='missing'?button('edit',raw.dimensionHint?'Review dimensions':'Enter area','add','primary wide'):c.status==='ok'?button('unverify','Reopen review') :''}
     </article>`;
   }
   function paint(){
@@ -185,7 +186,9 @@ export function studio(api){
       const showSheet=overview&&(hasPlan||s.rooms.some(r=>r.cadOutline));
       const map=mapped?`<article class="paper map"><div class="line"><h2>Office floor</h2><div class="spacer"></div>${button('color',mode==='heat'?'Show review':'Show loads')}</div><div class="gridpaper">${diagram(s.rooms,calc,pick,mode)}</div>
         <div class="mapkey">Illustrative layout · ${mode==='heat'?'<span class="ramp"></span> Low to high TR':'Amber · Needs review &nbsp; Mint · Reviewed'}</div></article>`:'';
-      $('#overviewPane').innerHTML=`${detectionSummary}<div class="board"><div>${map}${showSheet?`<div class="paper line jump">${hasPlan?button("plan","Open drawing","plan")+button("focus","Full screen","expand"):""}${button("color",mode==="heat"?"Show review":"Show loads")}</div>`:''}
+      const grossCheck=reconcileGrossArea(s.rooms,s.project.grossFloorArea);
+      const grossHtml=overview?`<article class="paper"><h2>Gross floor area check</h2><label>Gross floor area (m²) <input id="grossFloorArea" type="number" min="0" step="any" value="${esc(s.project.grossFloorArea||'')}"></label><p>${grossCheck.gross==null?'Enter the project gross floor area to compare it with all known room areas.':`${fmt(grossCheck.measured,1)} m² in ${grossCheck.includedCount} included rooms · ${fmt(grossCheck.excluded,1)} m² in ${grossCheck.excludedCount} excluded rooms. ${grossCheck.missingCount} labels have no area. ${grossCheck.excess>0?`Measured rooms exceed the entered gross area by ${fmt(grossCheck.excess,1)} m².`:`Unaccounted area · ${fmt(grossCheck.difference,1)} m².`} Walls, circulation and services may explain a difference. Check for duplicated rooms.`}</p></article>`:'';
+      $('#overviewPane').innerHTML=`${detectionSummary}${grossHtml}<div class="board"><div>${map}${showSheet?`<div class="paper line jump">${hasPlan?button("plan","Open drawing","plan")+button("focus","Full screen","expand"):""}${button("color",mode==="heat"?"Show review":"Show loads")}</div>`:''}
         <article class="paper register"><div class="line"><h2>${reviewing?'Review queue':'Room schedule'}</h2><span class="spacer"></span>${reviewing?button('next','Next issue','arrow'):button('rooms','Edit table','rooms')}</div>
         <div class="line filters"><input id="studioFind" type="search" placeholder="Search rooms or levels" aria-label="Search rooms or levels"><select id="studioFilter" aria-label="Review status">
         ${Object.entries({all:'All rooms',needs:'Needs review',missing:'Area required',check:'Check inputs',ok:'Reviewed',excluded:'Excluded'}).map(([k,v])=>`<option value="${k}" ${filter===k?'selected':''}>${v}</option>`).join('')}</select></div>
@@ -193,6 +196,7 @@ export function studio(api){
       $('#studioFind').value=term;
       $('#studioFind').oninput=e=>{term=e.target.value;$('#roster').innerHTML=rows(calc,checks)};
       $('#studioFilter').onchange=e=>{filter=e.target.value;paint()};
+      const grossInput=$('#grossFloorArea'); if(grossInput)grossInput.onchange=e=>{s.project.grossFloorArea=Number(e.target.value)>0?Number(e.target.value):null;saveSoon();paint()};
     }
     if((view==='plan'&&!hasPlan)||(!n&&reviewing))$('#extra').innerHTML=`<div class="paper prompt"><h2>${view==='plan'?'Open a floor plan':'Add rooms to begin'}</h2><p>${view==='plan'?'Import a PDF to draw, measure or select spaces.':'Review extracted names, areas and assumptions here.'}</p>${button('import','Import files','import','primary')}</div>`;
     const sheet=$('#overviewPane .jump');
@@ -226,27 +230,36 @@ export function studio(api){
     if(!modal.open)modal.showModal();
   }
   function edit(){
+    const hint=!(Number(s.rooms[pick].area)>0)&&s.rooms[pick].dimensionHint;
     if($('#studioModal').open)$('#studioModal').close();
     const r=s.rooms[pick];
     const modal=$('#studioModal');
     modal.innerHTML=`<form id="editor"><h2>Edit room</h2>
       <label>Room name<input required id="editName"></label>
+      ${r.areaSource==='scan'?'<p>Experimental scan. Check dimensions against the original drawing before using this area.</p>':''}
+      ${r.pendingMeasurement?'<p>Check the highlighted outline and drawing scale. Select Include in total only for confirmed conditioned rooms.</p>':''}
+      ${hint?`<p>Printed dimensions · ${esc(hint.length)} × ${esc(hint.width)} m. Check the shape and any recesses. Maximum dimensions can overstate the floor area.</p><button type="button" class="action" id="useDimensions">Use rectangle estimate · ${fmt(Number(hint.area),2)} m²</button>`:''}
       <label>Area (m²)<input required type="number" min=".01" step="any" id="editArea"></label>
       <label>People · blank uses default<input type="number" min="0" step="1" id="editPeople"></label>
       <label>Reviewer note<input id="reviewNote" maxlength="280"></label><label><input id="editIn" type="checkbox"> Include in total</label>
       <div class="line">${button('cancel','Cancel')}<button class="action primary">Save changes</button></div></form>`;
     $('#reviewNote').value=r.reviewNote||'';$('#editName').value=r.name;$('#editArea').value=r.area||'';$('#editPeople').value=r.people??'';
     $('#editIn').checked=currentCalc().results[pick].room.include;
+    if(hint)$('#useDimensions').onclick=()=>{
+      $('#editArea').value=Number(hint.area);
+      $('#editArea').focus();
+    };
     $('#editor').onsubmit=e=>{
       e.preventDefault();
       if(!$('#editName').value.trim())return;
       r.name=$('#editName').value.trim();r.reviewNote=$('#reviewNote').value.trim();
       if(Number(r.area)!==+$('#editArea').value){
         r.area=+$('#editArea').value;
-        r.areaTyped=true;delete r.areaFromDrawing;delete r.areaSource;
+        r.areaTyped=true;delete r.areaFromDrawing;delete r.areaSource;delete r.areaUnknown;
+        if(hint && r.area===Number(hint.area)) r.areaSource='dimensions';
       }
       if($('#editPeople').value==='')delete r.people;else r.people=+$('#editPeople').value;
-      r.include=$('#editIn').checked;delete r.verified;modal.close();renderAll();saveNow();paint();
+      delete r.pendingMeasurement;r.include=$('#editIn').checked;delete r.verified;modal.close();renderAll();saveNow();paint();
     };
     modal.showModal();
   }

@@ -1734,7 +1734,7 @@ function wire() {
     ORIENTS.map((o) => `<option value="${o}">${o}</option>`).join('');
 
   $('#btnIncludeAll').addEventListener('click', () => {
-    bulkTargets().forEach((i) => { state.rooms[i].include = true; });
+    bulkTargets().forEach((i) => { if(!state.rooms[i].pendingMeasurement)state.rooms[i].include = true; });
     renderAll(); saveSoon();
     setStatus('ok', 'All shown rooms are now included in the load.');
   });

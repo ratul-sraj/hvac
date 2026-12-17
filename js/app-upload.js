@@ -336,6 +336,7 @@ async function handleFiles(fileList) {
   // PDF drawings to the server-or-browser path (or to OCR when the box is ticked).
   const schedules = all.filter(isScheduleUpload);
   const pdfs = all.filter(isPdfUpload);
+  const freshPlan = all.length === 1 && !state.rooms.length;
   if (!pdfs.length && !schedules.length) {
     setStatus('err', NO_FILES_MSG);
     return;
@@ -402,7 +403,7 @@ async function handleFiles(fileList) {
     const readingTimer = setTimeout(() => setProgress('Reading PDF on the server …', null), 500);
     // the plan panel needs the bytes too; the parse below reads the File itself
     if (pdfs[0] && pdfs[0].size <= 25 * 1024 * 1024) {
-      pdfs[0].arrayBuffer().then(openPlan).catch(() => {});
+      pdfs[0].arrayBuffer().then(bytes=>openPlan(bytes,{freshPlan})).catch(() => {});
     }
     try {
       const out = await parseFilesOnServer(pdfs);
@@ -452,7 +453,7 @@ async function handleFiles(fileList) {
     setProgress(`File ${i + 1} of ${pdfs.length}: ${f.name} — ${useOcr ? 'preparing OCR' : 'opening'}`);
     try {
       const buf = await f.arrayBuffer();
-      if (i === 0) openPlan(buf, { name: f.name });   // show the drawing while it is being read
+      if (i === 0) openPlan(buf, { name: f.name, freshPlan });   // show the drawing while it is being read
       const out = useOcr
         ? await parseOneWithOcr(buf, f.name, i, pdfs.length)
         : await parseOne(buf, f.name, i, pdfs.length);

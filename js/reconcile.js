@@ -128,6 +128,19 @@ export function reconcileAreas(rooms, opts = {}) {
   return { rows, summary };
 }
 
+/** Compare user-entered gross floor area with plan-measured room areas. */
+export function reconcileGrossArea(rooms, grossArea) {
+  const g = num(grossArea), all = (rooms || []).filter(Boolean);
+  const measured = all.filter(r => num(r.area) > 0);
+  const included = measured.filter(r => r.include !== false);
+  const sum = list => list.reduce((a, r) => a + num(r.area), 0);
+  const value = g != null && g > 0 ? g : null, total = sum(included);
+  return { gross:value, measured:total, includedCount:included.length,
+    excluded:sum(measured.filter(r => r.include === false)), excludedCount:measured.length-included.length,
+    missingCount:all.length-measured.length,
+    difference:value == null ? null : value-sum(measured), excess:value == null ? null : Math.max(0,sum(measured)-value) };
+}
+
 /** One plain sentence for the report. */
 export function reconcileLine(res) {
   const s = res.summary;

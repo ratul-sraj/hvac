@@ -814,21 +814,22 @@ export async function traceRegionsAsync(p, onProgress) {
 function regionsFromCore(core, p) {
   const { w, box, pxPerPt: px, denom, regions, labelsPerRegion } = core;
   const splitShared = !!p.splitShared;
-  // Which rooms' names sit in which region (only needed when splitting).
+  // The matcher uses exact cell membership even with splitting disabled.
   const regionRooms = new Map();
-  if (splitShared) {
-    for (const s of core.seeds) {
-      const idx = core.regionOf[s.cell];
-      if (idx < 0) continue;
-      if (!regionRooms.has(idx)) regionRooms.set(idx, []);
-      regionRooms.get(idx).push(s.room);
-    }
+  for (const seed of core.seeds) {
+    const index = core.regionOf[seed.cell];
+    if (index < 0) continue;
+    if (!regionRooms.has(index)) regionRooms.set(index, []);
+    regionRooms.get(index).push(seed.room);
   }
   const out = [];
   let splitRegions = 0;
   for (const region of regions) {
     if (splitShared) {
       const roomList = regionRooms.get(region.index) || [];
+      // A sheet frame surrounds the disconnected space between many room
+      // outlines. Do not split that background or award it to a single label.
+      if (p.rejectSheetFrame && roomList.length>1 && region.areaPx > .55*w*core.h) continue;
       if (roomList.length > 1) {
         const split = splitRegion({
           cells: region.cells, w, h: core.h, box, pxPerPt: px, denom, rooms: roomList,
