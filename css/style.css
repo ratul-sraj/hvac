@@ -1016,3 +1016,15 @@ a.app-nav-brand:focus-visible { outline: 2px solid var(--accent); outline-offset
   .basis-row { grid-template-columns: 1fr; }
   .basis-actions { justify-content: flex-start; }
 }
+
+/* Keep the area provenance chip inside its narrow table cell instead of letting “typed” overlap
+   the Height field beside it. The full source remains available in the chip's title on hover. */
+.rooms-table td.c-num .row-badge.is-source {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 2px 0 0 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

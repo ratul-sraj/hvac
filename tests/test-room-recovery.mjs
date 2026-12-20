@@ -22,6 +22,11 @@ const open=traceRooms({box:{x0:0,y0:0,x1:20,y1:20},segments:[],
   rooms:Array.from({length:19},(_,i)=>({id:i,at:{x:i+1,y:1},area:1})),
   denom:100,pxPerPt:1,maxCells:250});
 assert.ok(open.results.every(r=>r.code==='too-big' && !r.rings.length));
+const uniform=segs.map(s=>({...s,width:1}));
+const single=pickWallLines(uniform,{...opts,recoverPrinted:false});
+assert.equal(single.tried.length,1);
+assert.equal(single.stats.accepted,3);
+assert.deepEqual(await pickWallLinesAsync(uniform,{...opts,recoverPrinted:false}),single);
 const sync=pickWallLines(segs,opts);
 assert.equal(sync.stats.accepted,3);
 assert.deepEqual((await pickWallLinesAsync(segs,opts,async()=>{})).results,sync.results);

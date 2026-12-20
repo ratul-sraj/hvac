@@ -26,12 +26,14 @@
     btn.type = "button";
     btn.className = "nav-burger";
     btn.setAttribute("aria-expanded", "false");
-    btn.setAttribute("aria-controls", links.id || "");
+    if (!links.id) links.id = linksSel.slice(1);
+    btn.setAttribute("aria-controls", links.id);
     btn.setAttribute("aria-label", "Show menu");
     btn.innerHTML =
       '<span class="nav-burger-bars" aria-hidden="true"><span></span><span></span><span></span></span>' +
       '<span class="nav-burger-text">Menu</span>';
-    innerEl.appendChild(btn);
+    // Keep Tab order consistent with the expanded mobile menu.
+    links.before(btn);
 
     function setOpen(open) {
       root.classList.toggle("nav-open", open);
@@ -50,7 +52,10 @@
     });
 
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && root.classList.contains("nav-open")) {
+        if (links.contains(document.activeElement)) btn.focus();
+        setOpen(false);
+      }
     });
     document.addEventListener("click", function (e) {
       if (!root.contains(e.target)) setOpen(false);

@@ -15,7 +15,7 @@ const host='http://127.0.0.1:'+server.address().port;
 let browser;
 const errors=[];
 try{
-  browser=await puppeteer.launch({executablePath,headless:true,pipe:true,timeout:18000,protocolTimeout:25000});
+  browser=await puppeteer.launch({executablePath,headless:true,pipe:true,timeout:18000,protocolTimeout:180000});
   const page=await browser.newPage();
   page.on('pageerror',e=>errors.push(e.message));
   page.setDefaultTimeout(18000);
@@ -74,10 +74,31 @@ try{
     }
   }
   const isolated=await browser.createBrowserContext();
+  const marketing=await isolated.newPage();
+  await marketing.setViewport({width:390,height:844});
+  for(const name of ['index','about','method','help']){
+    await marketing.goto(host+'/'+name+'.html');
+    if(name==='index'){
+      await marketing.keyboard.press('Tab');
+      assert.ok(await marketing.$('.skip-link:focus'));
+      await marketing.keyboard.press('Enter');
+      assert.ok(await marketing.$('#main-content:focus'));
+    }
+    await marketing.focus('.nav-burger');
+    await marketing.keyboard.press('Enter');
+    await marketing.keyboard.press('Tab');
+    assert.ok(await marketing.$('.nav-links a:focus'),name+' menu should receive Tab');
+    await marketing.keyboard.press('Escape');
+    assert.ok(await marketing.$('.nav-burger[aria-expanded="false"]:focus'));
+  }
+  await marketing.close();
+  console.log('PASS keyboard navigation');
   const pdf=await isolated.newPage();
   pdf.on('pageerror',e=>errors.push(e.message));
   await pdf.goto(host+'/app.html?go=1&sample=synthetic');
   await pdf.waitForFunction(()=>document.querySelectorAll('#roomsBody tr[data-idx]').length===80,{timeout:60000});
+  // The first rows render before the modal tracing overlay has finished.
+  await pdf.waitForSelector('#homeDemoProgress',{hidden:true,timeout:180000});
   await pdf.click('#rail [data-do=rooms]');
   await pdf.click('#roomPager [data-shift="1"]');
   assert.equal(await pdf.$$eval('#roomsBody tr[data-idx]',xs=>xs.length),79);

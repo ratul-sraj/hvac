@@ -25,6 +25,21 @@
 
 * { box-sizing: border-box; }
 
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  top: 0;
+  left: 8px;
+  padding: 10px 14px;
+  transform: translateY(calc(-100% - 8px));
+  border-radius: 6px;
+  background: var(--accent-dark);
+  color: #fff;
+  font-weight: 700;
+}
+.skip-link:focus { transform: translateY(8px); color: #fff; }
+#main-content:focus { outline: none; }
+
 html { -webkit-text-size-adjust: 100%; }
 
 body {

@@ -1072,7 +1072,11 @@ export function visibleStrokes(segments,box) {
 function wallPasses(segments, opts) {
   const passes=styleCounts(segments).slice(0,opts.topN||3)
     .map(([key])=>({key,segs:filterByStyle(segments,key)}));
-  passes.push({key:'all lines',segs:segments});
+  // A single line style already covers the whole sheet. Repeating that
+  // rasterization and flood fill cannot change the winner or add outlines.
+  if(!passes.some(pass=>pass.segs.length===segments.length)){
+    passes.push({key:'all lines',segs:segments});
+  }
   if(!opts.recoverPrinted || !opts.rooms.some(r=>r.area>0))return passes;
   // On architectural sheets demolition markup, hatch and white masks can
   // outnumber wall strokes. Keep dark orthogonal runs across pen widths.
