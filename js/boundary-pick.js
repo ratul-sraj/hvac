@@ -1,6 +1,15 @@
+import {detectEnclosures} from './enclosed-spaces.js';
+import {ringsOverlap} from './autotrace.js';
 import {doorwayJoins} from './doorways.js';
 import {scanWalls} from './scan-walls.js';
-import {ringIsUsable} from './polyshape.js';
+import {ringIsUsable,roundRing} from './polyshape.js';
+
+// A PDF can have selectable room labels and a raster drawing tiled behind
+// a handful of vector paths. A logo alone is not a scanned plan.
+export function rasterPlan(op,OPS,count){
+  const images=op.fnArray.filter(k=>k===OPS.paintImageXObject||k===OPS.paintInlineImageXObject).length;
+  return (images>0 && count<100) || (images>=5 && count<1000) || (images>=24 && count<20000);
+}
 
 // Render unrotated so raster and vector results share PDF user coordinates.
 export async function imageWalls(page,box,makeCanvas=()=>document.createElement('canvas')){
@@ -38,6 +47,23 @@ export function boundaryAt(trace,segments,box,point,denom){
   return null;
 }
 
+// Render at bounded resolution in unrotated page coordinates. No pixels
+// leave the browser. The proposals are never committed by the detector.
+export async function scanPageRooms(pg,trace,makeCanvas=()=>document.createElement('canvas')){
+  const [x0,y0,x1,y1]=pg.view;
+  const scale=1080/Math.max(x1-x0,y1-y0);
+  const viewport=pg.getViewport({scale,rotation:0});
+  const canvas=makeCanvas();
+  canvas.width=Math.ceil(viewport.width);
+  canvas.height=Math.ceil(viewport.height);
+  try{
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    await pg.render({canvasContext:ctx,viewport}).promise;
+    return detectEnclosures(ctx.getImageData(0,0,canvas.width,canvas.height),
+      {x0,y0:y1-canvas.height/scale,x1:x0+canvas.width/scale,y1},trace);
+  }finally{canvas.width=canvas.height=1}
+}
+
 export function wireBoundaryPick(api){
   const {el,plan,state,planScaleDenom,planSetMode,planDrawShape,shapeTools,
     drawingBytesForTrace,pdfjs,loadTraceModule,lineSegmentsForPage}=api;
@@ -45,15 +71,21 @@ export function wireBoundaryPick(api){
   bar.className='line';
   bar.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0';
   bar.innerHTML='<button type="button" class="btn btn-small" aria-pressed="false">Pick room boundary</button>'+
+    '<button type="button" class="btn btn-small">Find rooms on page</button>'+
+    '<button type="button" class="btn btn-small" hidden>Previous outline</button>'+
+    '<button type="button" class="btn btn-small" hidden>Next outline</button>'+
     '<button type="button" class="btn btn-small" hidden>Review assignment</button>'+
     '<span role="status" style="flex:1 1 200px;font-size:13px"></span>';
   el.planView.before(bar);
-  const [pick,accept,note]=bar.children;
-  let active=false,serial=0,proposal=null,start=null,cache=null;
+  const [pick,scanPage,prev,next,accept,note]=bar.children;
+  let scanning=false,active=false,serial=0,proposal=null,start=null,cache=null;
   function cancel(message=''){
-    serial++;active=false;start=null;
+    serial++;scanning=false;active=false;start=null;
     if(proposal)plan.overlay?.clearPendingRing?.();
     proposal=null;accept.hidden=true;
+    prev.hidden=next.hidden=true;
+    scanPage.hidden=false;
+    prev.onclick=next.onclick=null;
     pick.textContent='Pick room boundary';pick.setAttribute('aria-pressed','false');
     note.textContent=message;
   }
@@ -63,8 +95,49 @@ export function wireBoundaryPick(api){
       note.textContent='Finish the current drawing or measurement first.';return;
     }
     planSetMode('select');active=true;
+    scanPage.hidden=true;
     pick.textContent='Cancel pick';pick.setAttribute('aria-pressed','true');
     note.textContent='Tap inside a room, away from text and furniture. Check the scale first.';
+  };
+  scanPage.onclick=async()=>{
+    if(active)return;
+    pick.onclick();
+    if(!active)return;
+    const run=++serial,page=plan.page,id=plan.drawingId,viewer=plan.viewer,denom=planScaleDenom();
+    const stale=()=>run!==serial||page!==plan.page||id!==plan.drawingId||viewer!==plan.viewer||denom!==planScaleDenom();
+    scanning=true;pick.textContent='Cancel search';
+    note.textContent='Checking wall lines and door gaps…';
+    try{
+      const [trace,rec]=await Promise.all([loadTraceModule(),drawingBytesForTrace()]);
+      if(stale())return;
+      if(!rec?.bytes)throw Error('Missing PDF');
+      const doc=await pdfjs.getDocument({data:rec.bytes.slice(0),verbosity:0}).promise;
+      let regions;
+      try{regions=await scanPageRooms(await doc.getPage(page),trace)}
+      finally{await doc.destroy()}
+      if(stale())return;
+      const existing=state.rooms.filter(r=>r.poly?.length && Number(r.polyPage||r.page||1)===page &&
+        (!r.polyDrawing||r.polyDrawing===id));
+      const choices=regions.filter(r=>ringIsUsable(r.rings[0],denom)&&
+        !existing.some(o=>ringsOverlap([o.poly],r.rings)));
+      if(!choices.length)return cancel('No new enclosures found. Try Pick room boundary or draw a room.');
+      let index=0;
+      function show(i){
+        if(stale())return cancel('Drawing or scale changed. Search again.');
+        index=(i+choices.length)%choices.length;
+        const polygon=roundRing(choices[index].rings[0]);
+        const areaM2=trace.pt2ToM2(trace.polygonAreaPt2(polygon),denom);
+        proposal={region:{polygon,areaM2},page,scan:true,stale};
+        plan.overlay.setPendingRing(polygon,page);
+        note.textContent='Outline '+(index+1)+' of '+choices.length+' · '+areaM2.toFixed(2)+' m² at 1:'+denom+'. Check the edges and scale before assigning.';
+      }
+      prev.hidden=next.hidden=choices.length===1;
+      prev.onclick=()=>show(index-1);
+      next.onclick=()=>show(index+1);
+      pick.textContent='Cancel review';accept.hidden=false;
+      show(0);
+    }catch{if(run===serial)cancel('Could not scan this page. Try picking a room manually.')}
+    finally{if(run===serial&&stale())cancel('Drawing or scale changed. Search again.')}
   };
   async function find(point){
     const run=++serial,page=plan.page,id=plan.drawingId,denom=planScaleDenom(),viewer=plan.viewer;
@@ -81,8 +154,7 @@ export function wireBoundaryPick(api){
           const pg=await doc.getPage(page),[x0,y0,x1,y1]=pg.view,box={x0,y0,x1,y1};
           const op=await pg.getOperatorList();
           let lines=lineSegmentsForPage(op.fnArray,op.argsArray,pdfjs.OPS,trace);
-          const scan=lines.length<8 || (lines.length<100 && op.fnArray.some(code=>
-            code===pdfjs.OPS.paintImageXObject || code===pdfjs.OPS.paintInlineImageXObject));
+          const scan=lines.length<8 || (lines.length<100 && rasterPlan(op,pdfjs.OPS,lines.length));
           if(scan)lines=await imageWalls(pg,box);
           if(stale())return;
           cache={page,viewer,id,box,lines,scan};
@@ -125,7 +197,7 @@ export function wireBoundaryPick(api){
     if(e.type==='pointercancel')start=null;
     if(e.type!=='pointerup'||!start||e.pointerId!==start.id)return;
     const delta=Math.hypot(e.clientX-start.x,e.clientY-start.y);start=null;
-    if(delta>7||proposal||!active)return;
+    if(delta>7||proposal||!active||scanning)return;
     const canvas=el.planView.querySelector('#planCanvas'),vp=plan.viewer?.getViewport();
     if(!canvas||!vp)return;
     const b=canvas.getBoundingClientRect();

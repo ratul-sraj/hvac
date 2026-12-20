@@ -1,0 +1,201 @@
+// Recover enclosed floor regions directly from a rendered page. Work in PDF
+// orientation (y up), independent of scale, room labels and printed areas.
+export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.15,faint=false,angle,recoverThin=false}={}){
+  const {width:w,height:h,data}=image;
+  const size=w*h,short=Math.min(w,h);
+  if(size>6000000||short<80||data.length!==4*size)return [];
+  angle??=skewAngle(data,w,h);
+  const c=Math.cos(angle),s=Math.sin(angle);
+  const paper=new Uint8Array(size);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const col=Math.round(w/2+c*(x-w/2)-s*(y-h/2));
+    const row=Math.round(h/2+s*(x-w/2)+c*(y-h/2));
+    if(col<0||row<0||col>=w||row>=h){paper[(h-y-1)*w+x]=faint ? 255 : 1;continue}
+    const i=4*(row*w+col);
+    const gray=data[i+3]<128 ? 255 : data[i]*.299+data[i+1]*.587+data[i+2]*.114;
+    paper[(h-y-1)*w+x]=faint ? Math.round(gray) : +(gray>threshold);
+  }
+  const repairs=recoverThin ? [] : null;
+  const walls=faint ? penMask(paper,w,h,short*bridge) : solidMask(paper,w,h,short,bridge,erosion,trace,repairs);
+  const original=traceRooms();
+  // Preserve the thin-pen fallback on sparse pages.
+  if(!repairs?.length || original.length<4)return original;
+  // Retain new walls only if they enclose substantial previously missing
+  // floor space. A split of an existing room alone is weak evidence.
+  for(const [start,end,step] of repairs)for(let i=start;i<end;i+=step)walls[i]=1;
+  const repaired=traceRooms();
+  const area=rooms=>rooms.reduce((sum,r)=>sum+r.areaPt2,0);
+  return repaired.length>original.length &&
+    area(repaired)>area(original)+.02*(box.x1-box.x0)*(box.y1-box.y0) ? repaired : original;
+
+  function traceRooms(){
+    const seen=new Uint8Array(size),rooms=[];
+    const scale=w/(box.x1-box.x0);
+    for(let i=0;i<size;i++){
+      if(seen[i]||walls[i])continue;
+      const region=trace.regionAt(walls,w,h,i%w,Math.floor(i/w),{seen});
+      const {x0,x1,y0,y1}=region.bbox;
+      if(x0===0||y0===0||x1>=w-1||y1>=h-1||region.areaPx<size*(faint ? .004 : .003)||
+         region.areaPx>size*.62||Math.min(x1-x0,y1-y0)<short*(faint ? .03 : .035)||
+         region.areaPx<.33*(x1-x0)*(y1-y0))continue;
+      const rings=trace.outlineFromRegion(region,w,box,scale,{simplifyTolPt:1.4/scale});
+      const ring=rings.sort((a,b)=>trace.polygonAreaPt2(b)-trace.polygonAreaPt2(a))[0];
+      if(!ring||ring.length<3)continue;
+      const areaPt2=trace.polygonAreaPt2(ring);
+      if(areaPt2*scale*scale>region.areaPx*1.12)continue;
+      const cx=box.x0+w/(2*scale),cy=box.y0+h/(2*scale);
+      const mapped=ring.map(({x,y})=>({x:cx+c*(x-cx)+s*(y-cy),y:cy+c*(y-cy)-s*(x-cx)}));
+      if(mapped.every(p=>p.x>=box.x0&&p.y>=box.y0&&p.x<=box.x1&&p.y<=box.y1))
+        rooms.push({rings:[mapped],areaPt2});
+    }
+    return rooms;
+  }
+}
+// Score how strongly sampled ink lines up along rows and columns. Sample
+// only the central sheet so triangular scan borders cannot dominate.
+export function skewAngle(data,w,h){
+  const n=Math.ceil(Math.hypot(w,h)),hist=new Uint16Array(2*n+4);
+  const xy=[];
+  const stride=Math.max(1,Math.floor(Math.min(w,h)/450));
+  for(let y=Math.floor(h*.12);y<h*.88;y+=stride)for(let x=Math.floor(w*.12);x<w*.88;x+=stride){
+    const i=(y*w+x)*4;
+    if(data[i+3]>127&&data[i]+data[i+1]+data[i+2]<400)xy.push(x-w/2,y-h/2);
+  }
+  if(xy.length<200)return 0;
+  function score(angle){
+    const c=Math.cos(angle),s=Math.sin(angle);
+    hist.fill(0);
+    let value=0;
+    for(let i=0;i<xy.length;i+=2){
+      const x=xy[i],y=xy[i+1];
+      value+=hist[Math.floor(x*c+y*s+n/2)]++;
+      value+=hist[Math.floor(y*c-x*s+n*1.5)]++;
+    }
+    return value;
+  }
+  let best=0,max=score(0),base=max;
+  for(let i=-89;i<=90;i++){
+    const angle=i*Math.PI/360,v=score(angle);
+    if(v>max){max=v;best=angle}
+  }
+  const coarse=best;
+  for(let i=-5;i<=5;i++){
+    const angle=coarse+i*Math.PI/3600,v=score(angle);
+    if(v>max){max=v;best=angle}
+  }
+  return max>base*1.08?best:0;
+}
+
+function initialEnclosures(image,box,trace,angle){
+  const short=Math.min(image.width,image.height);
+  const solid=enclosedSpaces(image,box,trace,{angle,recoverThin:true,erosion:Math.max(1,Math.round(short/1080))});
+  if(solid.length>=4 || solid.reduce((sum,r)=>sum+r.areaPt2,0)>.44*(box.x1-box.x0)*(box.y1-box.y0))return solid;
+  // Thin pen drawings often lose the entire wall network during erosion.
+  const pen=enclosedSpaces(image,box,trace,{angle,threshold:185,erosion:0,bridge:.075});
+  return pen.length>solid.length*1.6?pen:solid;
+}
+// Compare each thin stroke to paper on both sides. A faint line can be
+// continuous even when individual antialiased pixels miss a fixed cutoff.
+function penMask(gray,w,h,gap){
+  const walls=new Uint8Array(w*h);
+  const minRun=Math.max(7,Math.round(Math.min(w,h)*.014));
+  for(const vertical of [false,true]){
+    const n=vertical?w:h,span=vertical?h:w,stride=vertical?w:1,across=vertical?1:w;
+    const signal=new Int32Array(span+1);
+    for(let line=4;line<n-4;line++){
+      const offset=vertical?line:line*w;
+      for(let p=0;p<span;p++){
+        const i=offset+p*stride;
+        const value=Math.min(gray[i-4*across],gray[i+4*across])-Math.min(gray[i],gray[i-across],gray[i+across]);
+        signal[p+1]=signal[p]+(value>23?1:0);
+      }
+      let end=-1;
+      for(let p=0;p+minRun<=span;p++){
+        if(signal[p+minRun]-signal[p]<minRun*.85)continue;
+        const lo=end>=0 && p-end<=gap?end:p;
+        for(let k=lo;k<p+minRun;k++)walls[offset+k*stride]=1;
+        end=p+minRun;
+      }
+    }
+  }
+  return walls;
+}
+
+export function detectEnclosures(image,box,trace){
+  const {width:w,height:h,data}=image;
+  if(w*h>6000000||Math.min(w,h)<80||data.length!==4*w*h)return [];
+  const angle=skewAngle(data,w,h);
+  const first=initialEnclosures(image,box,trace,angle);
+  const area=(box.x1-box.x0)*(box.y1-box.y0);
+  // Cap the contribution of large connected spaces so merged rooms
+  // cannot dominate the choice between two whole-page interpretations.
+  const score=rooms=>rooms.reduce((sum,r)=>sum+Math.min(.04,r.areaPt2/area),0);
+  if(score(first)>=.32)return first;
+  const faint=enclosedSpaces(image,box,trace,{angle,faint:true,bridge:.055});
+  // Require a dense group of simple regions. Furniture and text often
+  // generate small pockets or highly irregular contours in this pass.
+  const simple=faint.filter(r=>r.areaPt2>=area*.007 && r.rings[0].length<=48);
+  return simple.length>=8 && score(faint)>score(first)*1.3 ? faint : first;
+}
+
+
+function solidMask(paper,w,h,short,bridge,erosion,trace,repairs){
+  const size=w*h;
+  const free=trace.morphClose(paper,w,h,erosion);
+  if(erosion)removeLabels(free,w,h,short*.038);
+  const walls=new Uint8Array(size);
+  if(erosion)for(let i=0;i<size;i++)walls[i]=1-free[i];
+  // Only extend existing wall runs in their own direction. Always read
+  // from the unbridged grid so a horizontal repair can't seed a vertical one.
+  for(const vertical of [false,true]){
+    const n=vertical?w:h,span=vertical?h:w,stride=vertical?w:1;
+    for(let line=0;line<n;line++){
+      const offset=vertical?line:line*w;
+      let end=-1,jamb=-1;
+      for(let start=0;start<span;){
+        if(free[offset+start*stride]){start++;continue}
+        let j=start+1;
+        while(j<span&&!free[offset+j*stride])j++;
+        // Check the original ink between supports before restoring a thin line.
+        if(repairs && j-start>=short*.004){
+          const gap=start-jamb;
+          if(jamb>=0 && gap>=short*.025 && gap<short*.38){
+            let ink=0;
+            for(let k=jamb;k<start;k++)if(!paper[offset+k*stride])ink++;
+            if(ink>=gap*.88)repairs.push([offset+jamb*stride,offset+start*stride,stride]);
+          }
+          jamb=j;
+        }
+        if(j-start>=short*(erosion ? .014 : .022)){
+          if(!erosion)for(let k=start;k<j;k++)walls[offset+k*stride]=1;
+          if(end>=0&&start-end<short*bridge)for(let k=end;k<start;k++)walls[offset+k*stride]=1;
+          end=j;
+        }
+        start=j;
+      }
+    }
+  }
+  return walls;
+}
+
+// Remove isolated ink components before attempting to close doors.
+// A row of characters can otherwise act like a row of short wall ends.
+function removeLabels(free,w,h,minSpan){
+  const queue=new Int32Array(w*h);
+  for(let i=0;i<free.length;i++){
+    if(free[i])continue;
+    let count=1,x0=i%w,x1=x0,y0=Math.floor(i/w),y1=y0;
+    queue[0]=i;free[i]=2;
+    for(let p=0;p<count;p++){
+      const j=queue[p],x=j%w,y=Math.floor(j/w);
+      x0=Math.min(x0,x);x1=Math.max(x1,x);
+      y0=Math.min(y0,y);y1=Math.max(y1,y);
+      if(x && !free[j-1]){free[j-1]=2;queue[count++]=j-1}
+      if(x+1<w && !free[j+1]){free[j+1]=2;queue[count++]=j+1}
+      if(y && !free[j-w]){free[j-w]=2;queue[count++]=j-w}
+      if(y+1<h && !free[j+w]){free[j+w]=2;queue[count++]=j+w}
+    }
+    if(Math.max(x1-x0,y1-y0)<minSpan)for(let p=0;p<count;p++)free[queue[p]]=1;
+  }
+  for(let i=0;i<free.length;i++)if(free[i]===2)free[i]=0;
+}

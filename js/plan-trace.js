@@ -1,3 +1,4 @@
+import {imageWalls,rasterPlan} from './boundary-pick.js';
 import { round2 } from './planview.js';
 
 // Browser facing tracing and progress controls, coordinated through live app callbacks.
@@ -65,6 +66,7 @@ function traceReasonBucket(code) {
   switch (code) {
     case 'too-big': return 'had no enclosed space around the name (open plan or a gap in the walls)';
     case 'no-region': return 'had their name on a wall line';
+    case 'overlap': return 'overlap another room outline';
     case 'shared': return 'share their area with another room';
     case 'area-mismatch': return 'did not match their stated area';
     case 'no-area': return 'have no stated area to check the outline against';
@@ -341,6 +343,7 @@ async function planTraceOutlines(opts) {
       }
 
       const winKeys = new Set();
+      let rasterUsed=false, scaleHint=null;
       const allResults = [];
       const reasonCount = new Map();
       const ratios = [];
@@ -368,7 +371,21 @@ async function planTraceOutlines(opts) {
         const v = pg.view;
         const box = { x0: v[0], y0: v[1], x1: v[2], y1: v[3] };
         const opList = await pg.getOperatorList();
-        const segs = lineSegmentsForPage(opList.fnArray, opList.argsArray, pdfjs.OPS, trace);
+        let segs = lineSegmentsForPage(opList.fnArray, opList.argsArray, pdfjs.OPS, trace);
+        let imageLines=[];
+        if(rasterPlan(opList,pdfjs.OPS,segs.length)){
+          try{
+            imageLines=await imageWalls(pg,box);
+            if(imageLines.length)rasterUsed=true;
+          }catch{ /* keep the vector pass if rendering fails */ }
+        }
+        // A cropped CAD viewport can retain off-sheet geometry. Only discard
+        // strokes that leave the sheet, never invent a wall along the crop.
+        if(!segmentsInBox(segs,box,2)){
+          const inside=trace.visibleStrokes(segs,box);
+          if(inside.length>=segs.length*.75)segs=inside;
+        }
+        if (!segs.length && imageLines.length)segs=imageLines;
         if (!segs.length) {
           emptyPages += 1;
           refused += list.length;
@@ -396,7 +413,7 @@ async function planTraceOutlines(opts) {
         // The ASYNC tracer does the same maths but yields to the browser between rooms, so this bar
         // actually repaints while a big sheet is being traced.
         const out = await trace.pickWallLinesAsync(segs, {
-          box, rooms: roomsIn, denom, pxPerPt: TRACE_PX_PER_PT, thickness: TRACE_THICKNESS, topN: 3,
+          box, rooms: roomsIn, denom, imageLines, recoverPrinted: true, pxPerPt: TRACE_PX_PER_PT, thickness: TRACE_THICKNESS, topN: 3,
         }, async (prog) => {
           const frac = prog.total ? Math.min(1, prog.units / prog.total) : 1;
           const shown = Math.min(progressTotal, progressDone + Math.round(frac * (prog.rooms || list.length)));
@@ -408,6 +425,7 @@ async function planTraceOutlines(opts) {
           if (uiTick % 6 === 0) await yieldToBrowser();
         });
         progressDone += list.length; tickProgress(`Tracing outlines - ${Math.min(progressDone, progressTotal)} of ${progressTotal} rooms`);
+        if(byPage.size===1 && out.scaleHint)scaleHint=out.scaleHint;
         winKeys.add(out.key);
 
         // Before a single outline is written: which of this page's names are ANNOTATION LABELS, not
@@ -461,7 +479,7 @@ async function planTraceOutlines(opts) {
       // Categorised by the tracer's stable CODE, never by regex-matching its English sentence.
       const scaleSet = allResults.filter((r) => r
         && !['shared', 'no-region', 'too-big'].includes(r.code));
-      const implied = trace.impliedDenom(scaleSet.length >= 5 ? scaleSet : allResults, denom);
+      const implied = scaleHint || trace.impliedDenom(scaleSet.length >= 5 ? scaleSet : allResults, denom);
       // a small debug handle (same spirit as the viewer's exposed canvas): what the last trace found
       plan.lastTrace = {
         accepted, attempted: withPos.length, denom, implied, keys: [...winKeys],
@@ -533,6 +551,7 @@ async function planTraceOutlines(opts) {
       } else {
         msg += 'No outline was stored, so nothing on the plan changed and the load is unchanged.';
       }
+      if(rasterUsed)msg+=' Experimental image tracing used. Check the scale and each outline.';
       setStatus(accepted ? 'ok' : 'warn', msg.replace(/\s+$/, ''), 'plan');
     } finally {
       try { await doc.destroy(); } catch (e) { /* ignore */ }

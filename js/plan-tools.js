@@ -1249,7 +1249,8 @@ function planWire() {
       // Choosing the scale the outlines imply re-runs the trace straight away — that is the whole point
       // of offering it. Any other scale change keeps its old behaviour exactly. Either way the old
       // one-click fix is stale now, so it goes.
-      if (fromDrawing) planTraceOutlines(); else planHideScaleFix();
+      resetBoundaryPick?.();
+    if (fromDrawing) planTraceOutlines(); else planHideScaleFix();
     });
   }
   if (el.planPrev) el.planPrev.addEventListener('click', () => planGoTo(plan.page - 1));

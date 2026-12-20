@@ -560,7 +560,10 @@ function parseLabels(items, levelByPage, warnings, usedSet) {
   const candidates = [];
   for (const it of items) {
     if (NOT_ENCLOSED_RE.test(it.str)) continue;
+    if (it.drawingTags && (/^(?:area|up|down|\(approx\.|0\s*m[2²])$/i.test(it.str)
+        || /\b(?:GIA|GFA|NIA|gross floor area|total floor area)\b/i.test(it.str))) continue;
     const at = parseAreaToken(it.str);
+    if(at && it.drawingTags && (at.start>50 || it.str.length>80 || (at.start>10 && nonRoomNoteReason(it.str.slice(0,at.start))))) continue;
     const stripped = it.str.replace(AREA_TOKEN, "").replace(/[\s.,;:()|]/g, "");
     if (at && stripped === "") { areas.push({ it, value: at.value, embedded: "" }); continue; }
     if (at && stripped.length > 0) {
@@ -587,7 +590,8 @@ function parseLabels(items, levelByPage, warnings, usedSet) {
       if (a.it.page !== c.page) continue;
       const dy = a.it.y - c.y;
       if (dy <= 0.5 || dy > upLimit(h)) continue;
-      if (Math.abs(c.x - a.it.x) > slackX(h)) continue;
+      const centered = a.it.joinedUnit && Math.abs(c.x+c.w/2-a.it.x-a.it.w/2)<h;
+      if (!centered && Math.abs(c.x - a.it.x) > slackX(h)) continue;
       const d = dist(a, c, h);
       if (d < bestD) { bestD = d; best = a; }
     }
@@ -634,7 +638,7 @@ function parseLabels(items, levelByPage, warnings, usedSet) {
     const parts = [];
     for (const c of nameLines) {
       const t = clampStr(c.str);
-      if (!t || DUCT_RE.test(t) || SHEET_RE.test(t) || JUNK_NAME_RE.test(t)) continue;
+      if (/^(?:UP|DOWN|\(APPROX\.)$/i.test(t) || !t || DUCT_RE.test(t) || SHEET_RE.test(t) || JUNK_NAME_RE.test(t)) continue;
       // a fragment already contained in the name we built ("PL 3" + "PL") is not a new line
       const norm = t.toLowerCase().replace(/[^a-z0-9]/g, "");
       const joined = parts.join(" ").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -676,6 +680,12 @@ function parseLabels(items, levelByPage, warnings, usedSet) {
   const skipped = [];
   for (const c of candidates) {
     if (usedSet.has(c) || !fewAreas(c.page)) continue;
+    // Dense annotated sheets often mix specification paragraphs with a few
+    // unlabeled spaces. Keep only plausible space names in this fallback.
+    if(c.drawingTags && (c.str.length>44 || !/\b(?:room|bedroom|bathroom|office|wc|hall(?:way)?|lobby|living|kitchen|dining|store|storage|utility|classroom|corridor|study|garage|ensuite|stairwell|reception|closet|lounge|pantry|shower|toilet|workshop|laundry)\b/i.test(c.str))){
+      skipped.push({page:c.page,name:c.str,reason:'unverified drawing annotation'});
+      continue;
+    }
     const reason = nonRoomNoteReason(c.str);
     if (reason) { skipped.push({ page: c.page, name: clampStr(c.str), reason }); continue; }
     leftovers.push(c);
@@ -763,13 +773,13 @@ function makeRoom({ name, number, area, length, width, level, source, page, at, 
 }
 
 function finalize(rooms, warnings) {
-  // dedupe exact duplicates (same page + name + area). Two unknown-area rooms carry no area to tell
-  // them apart, so the spot the sheet prints them at (at) is the key instead — the same name drawn
+  // Distinct positioned tags may share a name and area. Without coordinates fall back
+  // to name and area. The same label drawn
   // in two different places stays two rooms.
   const seen = new Set();
   const out = [];
   for (const r of rooms) {
-    const where = r.area == null
+    const where = r.area == null || (r.source==='label' && r.at)
       ? (r.at ? `@${r.at.x.toFixed(1)},${r.at.y.toFixed(1)}` : "")
       : r.area.toFixed(2);
     const key = `${r.page}|${r.name.toLowerCase()}|${where}`;
@@ -787,6 +797,23 @@ function finalize(rooms, warnings) {
 /**
  * Pure text -> rooms. `items`: [{str, x, y, page, h, w}] in display coordinates (y down).
  */
+// CAD exporters often emit the raised 2 as a separate text run. Require
+// physical adjacency and a raised baseline to avoid joining a dimension to a room number.
+function joinSquaredUnits(items) {
+  const result=[];
+  for(const it of items){
+    const last=result.at(-1);
+    if(last && last.page===it.page && last.w>0 && /^\d+(?:\.\d+)?\s*(?:m|ft)$/i.test(last.str)
+      && /^[2²]$/.test(it.str) && Math.abs(it.x-last.x-last.w)<last.h*.45
+      && last.y-it.y>last.h*.12 && last.y-it.y<last.h*.8 && it.h<=last.h){
+      last.str+='²';
+      last.w=it.x+it.w-last.x;
+      last.joinedUnit=true;
+    }else result.push(it);
+  }
+  return result;
+}
+
 export function parseText(items) {
   const warnings = [];
   const list = (items || [])
@@ -811,8 +838,17 @@ export function parseText(items) {
   const rooms = [];
   const labelItems = [];
   for (const page of pages) {
-    const pageItems = list.filter((i) => i.page === page);
-    const table = parseSchedule(pageItems, levelByPage, warnings);
+    const pageItems = joinSquaredUnits(list.filter((i) => i.page === page));
+    // Repeated room tags at different horizontal positions can resemble a table
+    // when the drawing title and a room name happen to share a baseline.
+    const tags=pageItems.filter(i=>i.w>0 && i.atPdf && parseAreaToken(i.str)
+      && /^(?:\(?approx\.?\s*)?\d/i.test(i.str));
+    for(const tag of tags){
+      tag.str=tag.str.replace(/^\(?approx\.?\s*(?=\d)/i,'');
+    }
+    const scattered=tags.length>=4 && new Set(tags.map(i=>Math.round(i.x/(4*i.h)))).size>=3;
+    if(scattered)for(const item of pageItems)item.drawingTags=true;
+    const table = scattered ? null : parseSchedule(pageItems, levelByPage, warnings);
     if (table && table.rooms.length >= 2) {
       rooms.push(...table.rooms);
       continue; // schedule wins over drawing tags on this page

@@ -1,3 +1,5 @@
+import {pairedFaces} from './wall-faces.js';
+import { pointInRegion, ringsOverlap } from './autotrace.js';
 /**
  * js/trace.js — real room outlines read from a floor plan's own linework.
  *
@@ -98,28 +100,35 @@ export function segmentsFromOperatorList(fnArray, argsArray, OPS, ctm) {
   // give the swing radius far more directly than the flattened polyline does. Additive: `segments`
   // and `styled` keep their exact meaning.
   const curves = [];
-  const stack = [];
+  const stack = [], fills=[];
+  let fill=null;
   let width = 1, color = null;
   for (let i = 0; i < fnArray.length; i += 1) {
     const fn = fnArray[i];
     const args = argsArray[i];
-    if (fn === OPS.save) { stack.push(m); continue; }
-    if (fn === OPS.restore) { m = stack.pop() || (ctm || [1, 0, 0, 1, 0, 0]); continue; }
+    if (fn === OPS.save) { fills.push(fill);stack.push(m); continue; }
+    if (fn === OPS.restore) { fill=fills.pop();m = stack.pop() || (ctm || [1, 0, 0, 1, 0, 0]); continue; }
     // A CAD sheet places most of its content with a transform (and often a form XObject), so the
     // running matrix must be tracked per path — one fixed matrix for the whole list would put most
     // geometry in the wrong place.
     if (fn === OPS.transform) { m = mulMatrix(m, args); continue; }
-    if (fn === OPS.paintFormXObjectBegin) { stack.push(m); if (args && args[0]) m = mulMatrix(m, args[0]); continue; }
-    if (fn === OPS.paintFormXObjectEnd) { m = stack.pop() || (ctm || [1, 0, 0, 1, 0, 0]); continue; }
+    if (fn === OPS.paintFormXObjectBegin) { fills.push(fill);stack.push(m); if (args && args[0]) m = mulMatrix(m, args[0]); continue; }
+    if (fn === OPS.paintFormXObjectEnd) { fill=fills.pop();m = stack.pop() || (ctm || [1, 0, 0, 1, 0, 0]); continue; }
     if (fn === OPS.setLineWidth) { width = args[0]; continue; }
     if (fn === OPS.setStrokeRGBColor) { color = args; continue; }
     if (fn === OPS.setStrokeGray) { color = [args[0], args[0], args[0]]; continue; }
+    if(fn===OPS.setFillRGBColor){fill=args;continue;}
+    if(fn===OPS.setFillGray){fill=null;continue;}
     if (fn !== OPS.constructPath) continue;
     // args: [pathOps, pathCoords] (pdf.js 4.x). Older/newer builds may nest them one level deeper.
     let ops = args[0], coords = args[1];
     if (ops && !Array.isArray(ops) && Array.isArray(ops[0])) { ops = args[0][0]; coords = args[0][1] != null ? args[0][1] : args[1]; }
     if (!Array.isArray(ops) || !Array.isArray(coords)) continue;
     const style = { width, color: color ? color.slice(0, 3) : null };
+    // Space colour fills often preserve a closed perimeter even across doors.
+    const paint=fnArray[i+1];
+    if(fill && Math.max(...fill)-Math.min(...fill)>=8 &&
+      [OPS.fill,OPS.eoFill,OPS.fillStroke,OPS.eoFillStroke].includes(paint))style.zone=true;
     let at = 0, startX = 0, startY = 0, curX = 0, curY = 0;
     for (const op of ops) {
       const p = (n) => { const x = coords[at]; const y = coords[at + 1];
@@ -1046,17 +1055,110 @@ export function impliedDenom(results, denom) {
  * keeping whichever accepts the most rooms is sheet-agnostic.
  * @returns {{key:string, stats:object, results:Array, tried:Array<{key,n}>}}
  */
+
+export function visibleStrokes(segments,box) {
+  return segments.filter(s=>Math.min(s.x1,s.x2)>=box.x0 && Math.max(s.x1,s.x2)<=box.x1 &&
+    Math.min(s.y1,s.y2)>=box.y0 && Math.max(s.y1,s.y2)<=box.y1);
+}
+
+function wallPasses(segments, opts) {
+  const passes=styleCounts(segments).slice(0,opts.topN||3)
+    .map(([key])=>({key,segs:filterByStyle(segments,key)}));
+  passes.push({key:'all lines',segs:segments});
+  if(!opts.recoverPrinted || !opts.rooms.some(r=>r.area>0))return passes;
+  // On architectural sheets demolition markup, hatch and white masks can
+  // outnumber wall strokes. Keep dark orthogonal runs across pen widths.
+  const pt=1/metresPerPt(opts.denom);
+  const walls=wallRuns(segments,opts.denom);
+  if(walls.length>=4){
+    for(const gap of [.12,.53]){
+      passes.push({key:'wall runs '+gap,segs:walls,recovery:true,
+        settings:{pxPerPt:1,closeGaps:Math.min(32,Math.max(1,Math.round(pt*gap))),band:{lo:.9,hi:1.1}}});
+    }
+  }
+  const zones=segments.filter(s=>s.zone);
+  if(zones.length>=8 && zones.length<segments.length)passes.push({key:'room fills',segs:zones,recovery:true,settings:{band:{lo:.9,hi:1.1}}});
+  if(opts.imageLines?.length){
+    for(const gap of [.25,.45,.6]){
+      passes.push({key:'image walls',segs:opts.imageLines,
+        settings:{pxPerPt:1,closeGaps:Math.max(1,Math.min(32,Math.round(pt*gap))),band:{lo:.9,hi:1.1}}});
+    }
+  }
+  if(segments.length<150000){
+    const faces=pairedFaces(segments,opts.denom);
+    if(faces.length>=8)passes.push({key:'paired walls',segs:faces,recovery:true,
+      settings:{pxPerPt:1,closeGaps:Math.min(32,Math.max(1,Math.round(pt*.54))),band:{lo:.9,hi:1.1}}});
+  }
+  return passes;
+}
+
+// Preserve close matches from the original winning pass. Replacements must independently
+// contain just their own label, agree with the stated size and be disjoint.
+function recoverPrinted(best, passes, opts) {
+  if(!opts.recoverPrinted)return best;
+  // A simplified polyline or a hole omitted by the overlay can overlap
+  // a neighbour. Retain the better fit and allow other passes to retry.
+  const accepted=[];
+  const ordered=best.results.filter(r=>r.ok).sort((a,b)=>Math.abs(a.ratio-1)-Math.abs(b.ratio-1));
+  for(const r of ordered){
+    if(accepted.some(o=>ringsOverlap(o.rings,r.rings))){
+      const i=best.results.indexOf(r);
+      best.results[i]={...r,ok:false,code:'overlap',reason:'overlapping room outline',rings:[]};
+    }else accepted.push(r);
+  }
+  const index=new Map(best.results.map((r,i)=>[r.id,i]));
+  const candidates=passes.flatMap(p=>p.results).filter(r=>r.ok && Math.abs(r.ratio-1)<=.1)
+    .sort((a,b)=>Math.abs(a.ratio-1)-Math.abs(b.ratio-1));
+  const original=accepted.length;
+  let refined=0;
+  for(const r of candidates){
+    const i=index.get(r.id);
+    const previous=best.results[i];
+    if(previous.ok && Math.abs(previous.ratio-1)<=.10)continue;
+    if(r.rings.length!==1)continue;
+    const room=opts.rooms[i];
+    if(pointInRegion(room.at.x,room.at.y,r.rings)!=='in' ||
+       opts.rooms.some(other=>other.id!==r.id && pointInRegion(other.at.x,other.at.y,r.rings)!=='out') ||
+       accepted.some(other=>other.id!==r.id && ringsOverlap(other.rings,r.rings)))continue;
+    best.results[i]=r;
+    if(previous.ok){
+      accepted[accepted.indexOf(previous)]=r;
+      refined++;
+    }else accepted.push(r);
+  }
+  if(accepted.length>original || refined || ordered.length!==original){
+    const scale=impliedDenom(best.results,opts.denom);
+    best.stats={...best.stats,accepted:accepted.length,refused:best.results.length-accepted.length,
+      reached:best.results.filter(r=>r.tracedM2>0).length,impliedDenom:scale.denom,impliedFrom:scale.n,
+      recovered:accepted.length-original,refined};
+  }
+  if(opts.imageLines?.length && accepted.length<.25*opts.rooms.length){
+    // Count each room once per pass. Only offer a scale, never silently
+    // change a project's measurements to make them fit the sheet.
+    for(const pass of passes){
+      const measured=pass.results.filter(r=>r.code!=='shared' && r.tracedM2>0 && r.statedM2>2);
+      for(const seed of measured){
+        const group=measured.filter(r=>Math.abs(Math.sqrt(r.ratio/seed.ratio)-1)<=.04);
+        if(group.length<Math.max(5,Math.ceil(.25*opts.rooms.length),Math.ceil(.5*measured.length)) ||
+          group.length<=(best.scaleHint?.n||0))continue;
+        best.scaleHint=impliedDenom(group,opts.denom);
+      }
+    }
+  }
+  return best;
+}
+
 export function pickWallLines(segments, opts) {
-  const candidates = styleCounts(segments).slice(0, opts.topN || 3).map(([key]) => ({ key, segs: filterByStyle(segments, key) }));
-  candidates.push({ key: 'all lines', segs: segments });
+  const candidates = wallPasses(segments,opts), passes=[];
   let best = null;
   const tried = [];
   for (const c of candidates) {
-    const out = traceRooms({ ...opts, segments: c.segs });
+    const out = traceRooms({ ...opts, ...c.settings, segments: c.segs });
     tried.push({ key: c.key, accepted: out.stats.accepted, labels: out.stats.labels });
-    if (!best || out.stats.accepted > best.stats.accepted) best = { key: c.key, ...out };
+    if(opts.recoverPrinted)passes.push(out);
+    if (!c.recovery && (!best || out.stats.accepted > best.stats.accepted)) best = { key: c.key, ...out };
   }
-  return { ...best, tried };
+  return { ...recoverPrinted(best,passes,opts), tried };
 }
 
 /**
@@ -1067,22 +1169,22 @@ export function pickWallLines(segments, opts) {
  * is the room-label total of this call — the honest denominator.
  */
 export async function pickWallLinesAsync(segments, opts, onProgress) {
-  const candidates = styleCounts(segments).slice(0, opts.topN || 3).map(([key]) => ({ key, segs: filterByStyle(segments, key) }));
-  candidates.push({ key: 'all lines', segs: segments });
+  const candidates = wallPasses(segments,opts), passes=[];
   const roomCount = (opts.rooms || []).length;
   const total = candidates.length * 2 * roomCount;      // a flood step + an outline step per room per class
   let units = 0;
   let best = null;
   const tried = [];
   for (const c of candidates) {
-    const out = await driveGen(traceRoomsGen({ ...opts, segments: c.segs }), onProgress ? async () => {
+    const out = await driveGen(traceRoomsGen({ ...opts, ...c.settings, segments: c.segs }), onProgress ? async () => {
       units += 1;
       await onProgress({ units, total, rooms: roomCount });
     } : null);
     tried.push({ key: c.key, accepted: out.stats.accepted, labels: out.stats.labels });
-    if (!best || out.stats.accepted > best.stats.accepted) best = { key: c.key, ...out };
+    if(opts.recoverPrinted)passes.push(out);
+    if (!c.recovery && (!best || out.stats.accepted > best.stats.accepted)) best = { key: c.key, ...out };
   }
-  return { ...best, tried };
+  return { ...recoverPrinted(best,passes,opts), tried };
 }
 
 
@@ -1254,4 +1356,11 @@ export function growToWalls(p) {
     seedCells: seed.length,
     pruned: usePrune,
   };
+}
+
+export function wallRuns(segments,denom){
+  const pt=1/metresPerPt(denom);
+  return segments.filter(s=> (!s.color || Math.max(...s.color)<180) &&
+    Math.min(Math.abs(s.x2-s.x1),Math.abs(s.y2-s.y1))<.25 &&
+    Math.hypot(s.x2-s.x1,s.y2-s.y1)>=.25*pt);
 }

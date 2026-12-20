@@ -1,3 +1,4 @@
+import {recoverBlanks} from './boundary-consensus.js';
 import { doorwayJoins } from './doorways.js';
 import { round2 } from './planview.js';
 import { isStairwellName } from './autotrace.js';
@@ -124,8 +125,8 @@ function planApplyFill(assignments, reasonCount, info) {
     // A room with no area was left out of the load. Now it has one, switch it on by the SAME rule the
     // parser uses for a room that HAS an area (so a toilet/stairwell stays out) — otherwise filling
     // areas would change no total at all, which is the whole point of the feature.
-    room.include = !info.reviewOnly && !NON_AC_WORDS.test(room.name || '');
-    if(info.reviewOnly)room.pendingMeasurement=true;
+    room.include = !info.reviewOnly && !a.review && !NON_AC_WORDS.test(room.name || '');
+    if(info.reviewOnly||a.review)room.pendingMeasurement=true;
     // An OPEN AREA: the whole region went to this one name because the drawing does not draw its edge.
     // Recorded on the room so the table can mark it and offer to move the area to another name inside.
     if (a.openArea) room.openArea = a.openArea; else delete room.openArea;
@@ -175,9 +176,10 @@ function planApplyFill(assignments, reasonCount, info) {
     setStatus('warn', `Found ${filled.length} possible room areas at 1:${info.denom}. Check the outlines in Rooms and tick Include in total for each confirmed space.`, 'plan');
     return;
   }
+  const pending=[...assignments.values()].filter(a=>a.review).length;
   setStatus('ok', `Filled ${filled.length} area${filled.length === 1 ? '' : 's'} from the drawing ` +
     `(using ${info.passKey === 'mixed' ? 'the plan’s own wall lines' : passLabel([info.passKey])}).${tail}${pages} ` +
-    `They now count in the load, unless the name means a space that is not cooled.${openNote} Undo puts them back.`, 'plan');
+    `${pending ? pending+' additional outlines need review and remain excluded.' : 'They now count in the load, except unconditioned spaces.'}${openNote} Undo puts them back.`, 'plan');
 }
 
 /** Everything a fill result depends on: the drawing, the scale, and the rooms (name, whether they
@@ -295,7 +297,11 @@ async function planFillAreas(opts) {
           const v = pg.view;
           const box = { x0: v[0], y0: v[1], x1: v[2], y1: v[3] };
           const opList = await pg.getOperatorList();
-          const segs = lineSegmentsForPage(opList.fnArray, opList.argsArray, pdfjs.OPS, trace);
+          let segs = lineSegmentsForPage(opList.fnArray, opList.argsArray, pdfjs.OPS, trace);
+          if(trace.visibleStrokes && !segmentsInBox(segs,box,2)){
+            const visible=trace.visibleStrokes(segs,box);
+            if(visible.length>=segs.length*.75)segs=visible;
+          }
           if (!segs.length || !segmentsInBox(segs, box, 2)) { pagesSkipped += 1; progDone += fillOnPage(p); tickFill(); continue; }
 
           // EVERY room on the page goes in, not only the blank ones: "exactly one name inside the
@@ -315,6 +321,10 @@ async function planFillAreas(opts) {
           const cands = trace.styleCounts(segs).slice(0, 3)
             .map(([key]) => ({ key, segs: trace.filterByStyle(segs, key) }));
           if(!cands.some(c=>c.segs.length===segs.length)) cands.push({ key: 'all lines', segs });
+          // On colour-zoned drawings, furniture and lettering split the
+          // all-lines flood into fragments. Test the filled space perimeters.
+          const zones=segs.filter(s=>s.zone);
+          if(zones.length>=12 && zones.length<segs.length)cands.push({key:'colour zones',segs:zones,zones:true});
           const passBudget = cands.length + 1;
           let best = null;
           for (let ci = 0; ci < cands.length; ci += 1) {
@@ -324,9 +334,9 @@ async function planFillAreas(opts) {
             const regions = (await trace.traceRegionsAsync({
               segments: c.segs, box, rooms: roomInput, denom,
               pxPerPt: TRACE_PX_PER_PT, thickness: TRACE_THICKNESS,
-              closeGaps: trace.RECOMMENDED_CLOSE_GAPS,
+              closeGaps: c.zones ? 0 : trace.RECOMMENDED_CLOSE_GAPS,
               rejectSheetFrame: true,
-              splitShared: true,   // SPLITSHARED-ON: split a region holding several names at its door-width necks; unnamed halls go to nobody (js/splitregion.js)
+              splitShared: !c.zones,   // SPLITSHARED-ON: split a region holding several names at its door-width necks; unnamed halls go to nobody (js/splitregion.js)
             }, async (prog) => {
               const pageFrac = (ci + (prog.total ? prog.done / prog.total : 1)) / passBudget;
               const shown = Math.min(progTotal, progDone + Math.round(pageFrac * pageFillCount));
@@ -353,6 +363,15 @@ async function planFillAreas(opts) {
             const out = auto.matchRoomsToRegions({ rooms: roomInput, regions: matchRegions, options: { subZoneIds } });
             const n = out.assignments.filter((a) => fillIds.has(a.roomId)).length;
             const trial = { key:c.key, regions, out, n, segs:c.segs, subZoneIds };
+            if(c.zones){
+              if(n>=Math.max(4,pageFillCount*.5,best.n*.75)){
+                best={...trial,review:true};
+                continue;
+              }
+              const joins=doorwayJoins(best.segs,denom);
+              if(joins.length && best.n<pageFillCount)cands.push({key:best.key,segs:best.segs.concat(joins),retry:true});
+              continue;
+            }
             if (c.retry) {
               const byRoom = new Map(out.assignments.map(a=>[a.roomId,a.areaM2]));
               const stable = best.out.assignments.every(a=>
@@ -378,9 +397,21 @@ async function planFillAreas(opts) {
 
           const assignBy = new Map(best.out.assignments.map((a) => [a.roomId, a]));
           const regionById = new Map((best.regions || []).map((rg) => [rg.id, rg]));
+          const eligible=new Set(roomInput.filter(r=>fillIds.has(r.id)&&(!assignBy.has(r.id)||best.key==="all lines")&&!fittingIds?.has(r.id)).map(r=>r.id));
+          const extra=eligible.size && trace.wallRuns ? await recoverBlanks({
+            eligible,rooms:roomInput,box,denom,trace,auto,segments:segs,
+            blocked:best.regions.filter(r=>r.source==='open-area')
+              .concat(best.out.assignments.map(a=>({owner:a.roomId,rings:regionById.get(a.regionId)?.rings})))
+              .concat(pageRooms.filter(r=>r.poly?.length).map(r=>({rings:[r.poly]}))),
+            tick:async()=>{if(++fillTick%12===0)await yieldToBrowser();}
+          }) : new Map();
           const skipBy = new Map(best.out.skipped.filter((s) => s.kind === 'room').map((s) => [s.id, s.code]));
           for (const r of pageRooms) {
             if (!fillIds.has(r.id)) continue;
+            if(extra.has(r.id)){
+              assignments.set(r.id,{...extra.get(r.id),regionId:'review-'+r.id,page:p,review:true});
+              continue;
+            }
             const a = assignBy.get(r.id);
             if (a) {
               // The matcher's assignment carries the figure and a region id but NOT the geometry; the
@@ -388,7 +419,7 @@ async function planFillAreas(opts) {
               // so the fill can store the boundary the figure came from, exactly as an open area does.
               const rg = regionById.get(a.regionId);
               assignments.set(r.id, {
-                areaM2: a.areaM2, regionId: a.regionId,
+                areaM2: a.areaM2, regionId: a.regionId, review:best.review,
                 rings: rg && rg.rings, poly: (rg && rg.polygon) || null, page: p,
               });
               continue;

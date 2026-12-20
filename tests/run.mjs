@@ -82,6 +82,8 @@ function runStandalone(label, file) {
 const STANDALONE_NODE = [
   ["plan/geometry", "tests/test-planview.mjs"],
   ["room outlines", "tests/test-trace.mjs"],
+  ["page scan", "tests/test-enclosures.mjs"],
+  ["room recovery", "tests/test-room-recovery.mjs"],
   ["input guards", "tests/test-input-guards.mjs"],
   // The evidence layer: what the load stands on (js/basis.js), whether each area can be checked
   // (js/reconcile.js), how wide the answer really is (js/uncertainty.js), and the same calculation

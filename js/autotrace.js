@@ -242,6 +242,12 @@ export function ringsOverlap(aRings, bRings) {
   const a = ringsBBox(aRings), b = ringsBBox(bRings);
   if (!a || !b) return false;
   if (a.x1 < b.x0 || b.x1 < a.x0 || a.y1 < b.y0 || b.y1 < a.y0) return false;
+  // Two aligned boxes may overlap in a strip without any edge crossing
+  // or interior vertex. Verify the centre of their shared bounds against
+  // both polygons so touching walls and holes still count as disjoint.
+  const mx=(Math.max(a.x0,b.x0)+Math.min(a.x1,b.x1))/2;
+  const my=(Math.max(a.y0,b.y0)+Math.min(a.y1,b.y1))/2;
+  if(strictlyInside(mx,my,aRings)&&strictlyInside(mx,my,bRings))return true;
   // A proper edge crossing (interiors on opposite sides of both edges) == shared area.
   for (const ra of aRings) {
     for (let i = 0; i < ra.length; i += 1) {

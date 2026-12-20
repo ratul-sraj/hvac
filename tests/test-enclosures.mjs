@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {detectEnclosures,skewAngle} from '../js/enclosed-spaces.js';
+import * as trace from '../js/trace.js';
+import {consensusBoundaries} from '../js/boundary-consensus.js';
+const w=500,h=500,box={x0:100,y0:200,x1:600,y1:700};
+const image={width:w,height:h,data:new Uint8ClampedArray(w*h*4).fill(255)};
+assert.equal(detectEnclosures(image,box,trace).length,0);
+function draw(angle){
+  image.data.fill(255);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const a=(x-250)*Math.cos(angle)+(y-250)*Math.sin(angle);
+    const b=(y-250)*Math.cos(angle)-(x-250)*Math.sin(angle);
+    if(Math.abs(a)>183||Math.abs(b)>183)continue;
+    if(Math.abs(a)>177||Math.abs(b)>177||Math.abs(a)<3||(Math.abs(b)<3&&Math.abs(a-60)>18)){
+      const j=(y*w+x)*4;
+      image.data.fill(0,j,j+3);
+    }
+  }
+}
+for(const angle of [0,.19,-.12]){
+  draw(angle);
+  assert.ok(Math.abs(skewAngle(image.data,w,h)-angle)<.02);
+  const rooms=detectEnclosures(image,box,trace);
+  assert.equal(rooms.length,4);
+  for(const r of rooms)assert.ok(Math.abs(r.areaPt2/(174*174)-1)<.05);
+}
+const rect=x=>[[{x,y:0},{x:x+5,y:0},{x:x+5,y:5},{x,y:5}]];
+const candidates=new Map([[1,{rings:rect(0),areaM2:25}]]);
+const run=blocks=>consensusBoundaries([{id:1,at:{x:1,y:1}}],[candidates,candidates],blocks,new Set([1]),trace.outlineAreaPt2).size;
+const fragment={owner:1,rings:[rect(0)[0].map(p=>({...p,x:p.x*.5}))]};
+assert.equal(run([fragment]),1);
+assert.equal(run([fragment,{owner:2,rings:rect(4)}]),0);
+assert.equal(run([{rings:fragment.rings}]),0);
+assert.equal(run([{owner:1,rings:rect(4)}]),0);
+// Thin walls on a low-contrast scan. The pale grid is invisible at the
+// absolute ink cutoffs. Its 12 rooms must remain distinct.
+image.data.fill(255);
+for(let y=70;y<=430;y++)for(let x=50;x<=450;x++){
+  if((x-50)%100 && (y-70)%120)continue;
+  const i=4*(y*w+x);
+  image.data.fill(210,i,i+3);
+}
+const pale=detectEnclosures(image,box,trace);
+assert.equal(pale.length,12);
+assert.ok(pale.every(r=>Math.abs(r.areaPt2/12000-1)<.1));
+for(let i=3;i<image.data.length;i+=4)image.data[i]=0;
+assert.equal(detectEnclosures(image,box,trace).length,0);
+// Four closed rooms and one room with a thin exterior wall. Disconnected
+// marks on the same path are insufficient to enclose the fifth room.
+for(const continuous of [false,true]){
+  image.data.fill(255);
+  for(let y=50;y<=205;y++)for(let x=40;x<=445;x++){
+    const wall=y<=55||y>=200||(x-40)%80<=5 && x<440;
+    const line=x===442 && (continuous||y%10===0);
+    if(wall||line)image.data.fill(0,4*(y*w+x),4*(y*w+x)+3);
+  }
+  assert.equal(detectEnclosures(image,box,trace).length,continuous?5:4);
+}
+// Aligned text-sized marks should not form partitions inside the rooms.
+image.data.fill(255);
+for(let y=65;y<=435;y++)for(let x=65;x<=435;x++){
+  if([x,y].some(v=>Math.abs(v-250)<=5||Math.abs(v-250)>=175)){
+    const offset=4*(y*w+x);
+    image.data.fill(0,offset,offset+3);
+  }
+}
+for(let y of [142,330])for(let x of [113,143,173,203,295,325,355,385]){
+  for(let j=y;j<y+11;j++)for(let i=x;i<x+9;i++){
+    const offset=4*(j*w+i);
+    image.data.fill(0,offset,offset+3);
+  }
+}
+assert.equal(detectEnclosures(image,box,trace).length,4);
+
+console.log('PASS blank, tilted, upright, faint and transparent pages, labels, thin walls, doors, fragments and protected boundaries');

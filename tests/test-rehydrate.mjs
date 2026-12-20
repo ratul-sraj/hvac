@@ -97,6 +97,7 @@ try {
   await page.evaluate(() => window.webhvac.confirmBasisAll());
   await new Promise((r) => setTimeout(r, 600));
   const loadBefore = await readLoad();
+  if (await page.$("#rail [data-do=plan]")) await page.click("#rail [data-do=plan]");
   await page.click("#planPlaceAll");
   // The rooms already carry the locator boxes the automatic setup placed, so a wait for `rect` would
   // be satisfied before the click's work begins. Wait for the click's REAL effect instead: the
