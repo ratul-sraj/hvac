@@ -218,7 +218,7 @@ export function splitRegion(p) {
   // Only retry a single pair with no usable split. An explicit neck limit
   // is authoritative. A wide passage or a narrow sliver must stay shared.
   if (!p || p.neckMaxM != null || p.rooms?.length !== 2 || first?.parts.some(q=>q.accepted)) return first;
-  const retry = splitAtNeck({...p, neckMaxM:1.5});
+  const retry = splitAtNeck({...p, neckMaxM:1.5, onProgress:null});
   if (retry?.parts.length !== 2 || !retry.parts.every(q =>
     q.accepted && q.areaM2 >= 9 && q.cuts.length &&
     q.cuts.every(c => c.metres <= 1.5 && c.metres <= Math.sqrt(q.areaM2)*0.45))) return first;
@@ -245,11 +245,14 @@ function splitAtNeck(p) {
   const queue = new Int32Array(n);
   let qh = 0, qt = 0;
   for (let i = 0; i < n; i += 1) {
+    // Sparse progress checkpoints keep large shared spaces responsive.
+    if (i % 65536 === 0) p.onProgress?.(.15*i/n);
     let boundary = false;
     for (const g of neighbors(cells[i], w, h)) if (!localOf.has(g)) { boundary = true; break; }
     if (boundary) { dist[i] = 1; queue[qt] = i; qt += 1; }
   }
   while (qh < qt) {
+    if (qh % 65536 === 0) p.onProgress?.(.15 + .20*qh/n);
     const i = queue[qh]; qh += 1;
     const nd = dist[i] + 1;
     for (const g of neighbors(cells[i], w, h)) {
@@ -312,12 +315,14 @@ function splitAtNeck(p) {
   {
     const coreOf = new Int32Array(n).fill(-1);
     let comps = 0;
+    let visited = 0;
     const stack = [];
     for (let i = 0; i < n; i += 1) {
       if (dist[i] <= rOpen || coreOf[i] !== -1) continue;
       const comp = comps; comps += 1;
       coreOf[i] = comp; stack.push(i);
       while (stack.length) {
+        if (++visited % 65536 === 0) p.onProgress?.(.35 + .15*visited/n);
         const u = stack.pop();
         for (const g of neighbors(cells[u], w, h)) {
           const j = localOf.get(g);
@@ -346,7 +351,9 @@ function splitAtNeck(p) {
       }
     }
   }
+  let flooded = 0;
   while (heap.size) {
+    if (++flooded % 65536 === 0) p.onProgress?.(.5 + .2*flooded/n);
     const u = heap.pop();
     const lu = label[u];
     for (const g of neighbors(cells[u], w, h)) {
@@ -386,7 +393,9 @@ function splitAtNeck(p) {
     for (const count of edge.values()) if (count * cellSizeM > neckMaxM + 1e-9) return false;
     return true;
   };
+  let checked = 0;
   for (const s of seeds) {
+    p.onProgress?.(.7 + .3*checked++/seeds.length);
     const L = s.label;
     const memberCells = membersByLabel.get(L) || [];
     if (!memberCells.length) continue;

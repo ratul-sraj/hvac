@@ -1524,18 +1524,8 @@ async function loadSample(which) {
     }
     // The rooms exist and the drawing is up: place them, then trace the outlines, by itself.
     await maybeAutoSetupPlan();
-    if (HOME_DEMO && typeof window.__homeDemoProgress === 'function') {
-      window.__homeDemoProgress('Finishing the sample…', null, 'Updating the room counts after tracing and measuring are complete.');
-      await new Promise(resolve => requestAnimationFrame(() => resolve()));
-    }
     if (HOME_DEMO && typeof window.__homeDemoFinish === 'function') {
-      const detected = state.rooms.filter(r => r.at && Number.isFinite(Number(r.at.x)) && Number.isFinite(Number(r.at.y))).length;
-      const outlined = state.rooms.filter(r => Array.isArray(r.poly) && r.poly.length > 2).length;
-      const areas = state.rooms.filter(r => Number(r.area) > 0 && !r.areaUnknown).length;
-      const included = currentCalc().totals.rooms;
-      const missing = Math.max(0, detected - areas);
-      const summary = `${detected} room labels · ${outlined} outlined · ${areas} with areas · ${included} included in the load`;
-      window.__homeDemoFinish(true, summary + (missing ? `. ${missing} labels still have no area and are left out of the load.` : '.'));
+      window.__homeDemoFinish(true);
     }
   } catch (err) {
     setProgress(null);

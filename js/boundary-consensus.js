@@ -31,17 +31,17 @@ export function consensusBoundaries(rooms, passes, blocked, eligible, areaOf) {
   return result;
 }
 
-export async function recoverBlanks({segments,rooms,box,denom,trace,auto,eligible,blocked,tick}){
+export async function recoverBlanks({segments,rooms,box,denom,trace,auto,eligible,blocked,tick,runTrace=trace.traceRegionsAsync}){
   if(Math.round(.48/trace.metresPerPt(denom))===Math.round(.59/trace.metresPerPt(denom)) ||
     Math.round(.48/trace.metresPerPt(denom))>=32)return new Map();
   const walls=trace.wallRuns(segments,denom);
   if(!eligible.size||walls.length<4)return new Map();
   const passes=[];
   for(const gap of [.48,.59]){
-    const out=await trace.traceRegionsAsync({rooms,box,segments:walls,denom,pxPerPt:1,
+    const out=await runTrace({rooms,box,segments:walls,denom,pxPerPt:1,
       thickness:1,maxCells:Math.ceil(350/trace.metresPerPt(denom)**2),
       closeGaps:Math.max(1,Math.min(32,Math.round(gap/trace.metresPerPt(denom)))),
-      rejectSheetFrame:true,splitShared:false},tick);
+      rejectSheetFrame:true,splitShared:false},step=>tick?.(step,passes.length));
     const byId=new Map(out.regions.map(r=>[r.id,r]));
     const {assignments}=auto.matchRoomsToRegions({rooms,regions:out.regions});
     passes.push(new Map(assignments.map(a=>[a.roomId,{...a,rings:byId.get(a.regionId)?.rings}])));

@@ -812,7 +812,7 @@ export function traceRegions(p) {
 
 /** The async face of traceRegions: identical maths, but `onProgress({done, total})` is awaited once
  *  per room label so the browser can paint the progress bar between work units. */
-export async function traceRegionsAsync(p, onProgress) {
+export async function traceRegionsAsync(p, onProgress, onOutline) {
   const pxPerPt = p.pxPerPt || 2;
   const bw = Math.max(1, Math.ceil((p.box.x1 - p.box.x0) * pxPerPt));
   const bh = Math.max(1, Math.ceil((p.box.y1 - p.box.y0) * pxPerPt));
@@ -821,14 +821,14 @@ export async function traceRegionsAsync(p, onProgress) {
     extractRegionsGen({ ...pp, maxCells: pp.maxCells != null ? pp.maxCells : Math.min(REGION_MAX_CELLS, bw * bh) }),
     onProgress,
   );
-  const out = regionsFromCore(core, pp);
+  const out = regionsFromCore(core, pp, onOutline);
   if (out.stats) out.stats.portals = pp.portals || 0;
   return out;
 }
 
 /** Everything traceRegions does after region extraction — shared, so the sync and async faces can
  *  never drift. */
-function regionsFromCore(core, p) {
+function regionsFromCore(core, p, onOutline) {
   const { w, box, pxPerPt: px, denom, regions, labelsPerRegion } = core;
   const splitShared = !!p.splitShared;
   // The matcher uses exact cell membership even with splitting disabled.
@@ -841,7 +841,13 @@ function regionsFromCore(core, p) {
   }
   const out = [];
   let splitRegions = 0;
+  // A shared space can contain most of the page. Weight work by cell count.
+  const total = onOutline ? regions.reduce((sum,r)=>sum+r.areaPx,0) : 0;
+  let outlined = 0;
   for (const region of regions) {
+    const start = outlined;
+    outlined += region.areaPx;
+    onOutline?.({phase:'outline', done:start, total});
     if (splitShared) {
       const roomList = regionRooms.get(region.index) || [];
       // A sheet frame surrounds the disconnected space between many room
@@ -850,6 +856,7 @@ function regionsFromCore(core, p) {
       if (roomList.length > 1) {
         const split = splitRegion({
           cells: region.cells, w, h: core.h, box, pxPerPt: px, denom, rooms: roomList,
+          onProgress: onOutline && (part => onOutline({phase:'outline', done:start+part*region.areaPx, total})),
           neckMaxM: p.neckMaxM, minAreaM2: p.splitMinAreaM2, maxAreaM2: p.splitMaxAreaM2,
         });
         if (split && split.parts.length) {

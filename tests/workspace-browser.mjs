@@ -95,10 +95,25 @@ try{
   console.log('PASS keyboard navigation');
   const pdf=await isolated.newPage();
   pdf.on('pageerror',e=>errors.push(e.message));
+  await pdf.evaluateOnNewDocument(()=>{
+    if(window!==top)return;
+    window.sampleSteps=[];
+    new MutationObserver(records=>{
+      for(const {target} of records)if(target.id==='homeDemoProgressBar'){
+        window.sampleSteps.push(Number(target.getAttribute('aria-valuenow')));
+      }
+    }).observe(document,{subtree:true,attributes:true,attributeFilter:['aria-valuenow']});
+  });
   await pdf.goto(host+'/app.html?go=1&sample=synthetic');
   await pdf.waitForFunction(()=>document.querySelectorAll('#roomsBody tr[data-idx]').length===80,{timeout:60000});
   // The first rows render before the modal tracing overlay has finished.
-  await pdf.waitForSelector('#homeDemoProgress',{hidden:true,timeout:180000});
+  await pdf.waitForSelector('#homeDemoProgress[data-state="done"]',{timeout:180000});
+  assert.ok(await pdf.$eval('#homeDemoProgress',el=>el.hidden),'Ready sample must immediately unblock the workspace');
+  assert.match(await pdf.$eval('#overviewPane .room-summary',el=>el.innerText),/159 room labels detected/);
+  const steps=await pdf.evaluate(()=>window.sampleSteps);
+  assert.ok(new Set(steps).size>5 && steps.every((v,i)=>v>=0 && v<100 && (!i || v>=steps[i-1])));
+  await pdf.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  assert.equal(await pdf.$eval('#homeDemoProgressBar',el=>getComputedStyle(el,'::after').animationName),'none');
   await pdf.click('#rail [data-do=rooms]');
   await pdf.click('#roomPager [data-shift="1"]');
   assert.equal(await pdf.$$eval('#roomsBody tr[data-idx]',xs=>xs.length),79);

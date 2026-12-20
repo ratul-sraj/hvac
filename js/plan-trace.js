@@ -158,14 +158,14 @@ function planProgressShow(label) {
 
 /** Show progress against a KNOWN total: the aria-* values carry the real counts and the fill width is
  *  the same fraction. `label` is the plain sentence naming the operation and the count. */
-function planProgressCount(done, total, label) {
+function planProgressCount(done, total, label, task) {
   if (typeof window !== 'undefined' && typeof window.__homeDemoProgress === 'function') {
     const t = Math.max(1, Number(total) || 0);
     const n = Math.max(0, Math.min(t, Number(done) || 0));
     const text = String(label || 'Working with the drawing…');
     const stage = /fill|area/i.test(text) ? 'Measuring room areas…'
       : /trac/i.test(text) ? 'Tracing room outlines…' : 'Setting up the sample plan…';
-    window.__homeDemoProgress(stage, 100 * n / t, text);
+    window.__homeDemoProgress(stage, 100 * n / t, text, task);
   }
   const b = el.planProgress;
   if (!b || b.dataset.active !== '1') return;

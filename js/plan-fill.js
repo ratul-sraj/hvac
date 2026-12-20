@@ -3,6 +3,35 @@ import { doorwayJoins } from './doorways.js';
 import { round2 } from './planview.js';
 import { isStairwellName } from './autotrace.js';
 
+// Keep the viewer responsive during rasterization and shared-space splitting.
+// Local files and restricted browsers can still use the original in-page tracer.
+async function traceCandidate(trace, input, progress) {
+  if (typeof Worker !== 'undefined') {
+    let worker;
+    try {
+      worker = new Worker(new URL('./room-trace-worker.js', import.meta.url), {type:'module'});
+      const result = await new Promise((resolve, reject) => {
+        worker.onerror = worker.onmessageerror = () => reject(new Error('Worker unavailable'));
+        worker.onmessage = ({data}) => {
+          if (data.progress) progress(data.progress);
+          else if (data.error) reject(new Error(data.error));
+          else resolve(data.result);
+        };
+        worker.postMessage(input);
+      });
+      return result;
+    } catch (error) {
+      console.warn('Retrying room tracing in the viewer', error);
+    } finally {
+      worker?.terminate();
+    }
+  }
+  return trace.traceRegionsAsync(input, async step => {
+    progress(step);
+    if (step.done % 6 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+  }, progress);
+}
+
 // Area filling owns its undo snapshot and accepts live app callbacks from the plan coordinator.
 export function createPlanFillTools(ctx) {
   const { state, el, plan, NON_AC_WORDS, setStatus, renderAll, saveNow, saveSoon, track,
@@ -10,7 +39,7 @@ export function createPlanFillTools(ctx) {
     rehydratePositions, planScaleDenom, loadTraceModule, loadAutotraceModule, planMarkFittings,
     planProgressShow, planProgressIndeterminate, nextFrame, drawingBytesForTrace, pdfjs,
     lineSegmentsForPage, segmentsInBox, TRACE_PX_PER_PT, TRACE_THICKNESS,
-    planProgressCount, yieldToBrowser, planProgressHide, passLabel } = ctx;
+    planProgressCount, planProgressHide, passLabel } = ctx;
 function roomHasArea(r) {
   return Number.isFinite(Number(r && r.area)) && Number(r.area) > 0;
 }
@@ -280,7 +309,7 @@ async function planFillAreas(opts) {
         // Progress in ROOMS to fill, across pages; a skipped page still advances the count.
         const progTotal = fillable.length;
         let progDone = 0;
-        let fillTick = 0;
+        const runTrace = (input, progress) => traceCandidate(trace, input, progress);
         const fillOnPage = (pno) => state.rooms.filter((r) => (Number(r.page) || 1) === pno && fillIds.has(r.id)).length;
         const tickFill = () => planProgressCount(progDone, progTotal,
           `Filling areas from the drawing - ${Math.min(progDone, progTotal)} of ${progTotal} rooms`);
@@ -325,25 +354,37 @@ async function planFillAreas(opts) {
           // all-lines flood into fragments. Test the filled space perimeters.
           const zones=segs.filter(s=>s.zone);
           if(zones.length>=12 && zones.length<segs.length)cands.push({key:'colour zones',segs:zones,zones:true});
-          const passBudget = cands.length + 1;
+          // Reserve a pass for door gaps and two independent boundary checks.
+          // These are work estimates, never a count of successfully measured rooms.
+          // The two lower-resolution checks skip splitting shared spaces.
+          const checkWeight = .15;
+          const mainPasses = cands.length + 1;
+          const passBudget = mainPasses + 2*checkWeight;
+          const report = (pass, step, checking=false) => {
+            const fraction = step.total ? step.done / step.total : 0;
+            const outline = step.phase === 'outline';
+            const within = (outline ? .20 + .80*fraction : .20*fraction) * (checking ? checkWeight : 1);
+            const done = progDone + pageFillCount*(pass+within)/passBudget;
+            const task = checking ? 'Checking room boundaries' :
+              outline ? 'Tracing room outlines' : 'Finding enclosed areas';
+            const detail = checking ? 'Comparing possible walls around doorways.' :
+              outline ? 'Separating connected spaces and measuring their areas.' :
+              'Following wall lines around the room labels.';
+            planProgressCount(done, progTotal, 'Page '+p+' · '+detail, task);
+          };
           let best = null;
           for (let ci = 0; ci < cands.length; ci += 1) {
             const c = cands[ci];
+            report(ci, {done:0, total:1});
             // Retry only the strongest style once. Keep the original result
             // unless additional assignments preserve already measured rooms.
-            const regions = (await trace.traceRegionsAsync({
+            const regions = (await runTrace({
               segments: c.segs, box, rooms: roomInput, denom,
               pxPerPt: TRACE_PX_PER_PT, thickness: TRACE_THICKNESS,
               closeGaps: c.zones ? 0 : trace.RECOMMENDED_CLOSE_GAPS,
               rejectSheetFrame: true,
               splitShared: !c.zones,   // SPLITSHARED-ON: split a region holding several names at its door-width necks; unnamed halls go to nobody (js/splitregion.js)
-            }, async (prog) => {
-              const pageFrac = (ci + (prog.total ? prog.done / prog.total : 1)) / passBudget;
-              const shown = Math.min(progTotal, progDone + Math.round(pageFrac * pageFillCount));
-              planProgressCount(shown, progTotal, `Filling areas from the drawing - ${shown} of ${progTotal} rooms`);
-              fillTick += 1;
-              if (fillTick % 6 === 0) await yieldToBrowser();
-            })).regions;
+            }, step => report(ci, step))).regions;
             // An ANNOTATION LABEL inside a room must not take the room's area: classify this pass's own
             // regions first (js/labelclass.js). subZoneIds belongs INSIDE `options` - a top-level key is
             // silently ignored by js/autotrace.js, which reads p.options.subZoneIds. Without this a
@@ -389,7 +430,6 @@ async function planFillAreas(opts) {
             }
           }
           fittingIds = best.subZoneIds;
-          progDone += pageFillCount; tickFill();
           pagesRead += 1;
           regionsTotal += best.regions.length;
           if (!passKey) passKey = best.key;
@@ -403,8 +443,9 @@ async function planFillAreas(opts) {
             blocked:best.regions.filter(r=>r.source==='open-area')
               .concat(best.out.assignments.map(a=>({owner:a.roomId,rings:regionById.get(a.regionId)?.rings})))
               .concat(pageRooms.filter(r=>r.poly?.length).map(r=>({rings:[r.poly]}))),
-            tick:async()=>{if(++fillTick%12===0)await yieldToBrowser();}
+            runTrace, tick:(step,index)=>report(mainPasses+index*checkWeight,step,true)
           }) : new Map();
+          progDone += pageFillCount; tickFill();
           const skipBy = new Map(best.out.skipped.filter((s) => s.kind === 'room').map((s) => [s.id, s.code]));
           for (const r of pageRooms) {
             if (!fillIds.has(r.id)) continue;
