@@ -45,7 +45,7 @@ if(process.env.PRINTED){
 }
 const rooms=refs.map(r=>({...r,area:null,areaUnknown:true,include:false}));
 const noop=()=>{};let status='';
-const ctx=new Proxy({state:{rooms,ui:{}},el:{},plan:{drawingId:'a',viewer:true,page:1},NON_AC_WORDS,pdfjs,TRACE_PX_PER_PT:2,TRACE_THICKNESS:2,
+const ctx=new Proxy({state:{rooms,ui:{}},el:{},plan:{drawingId:'a',viewer:true,page:+page},NON_AC_WORDS,pdfjs,TRACE_PX_PER_PT:2,TRACE_THICKNESS:2,
 roomById:id=>rooms.find(r=>r.id===id),setStatus:(type,msg)=>{status=msg;if(type==='err')throw Error(msg)},planButtonWorking:()=>noop,planScaleDenom:()=>denom,loadTraceModule:()=>trace,loadAutotraceModule:()=>auto,
 planMarkFittings:(regions,rs)=>classifyLabels(rs.filter(r=>r.at),regions).subZoneIds,
 drawingBytesForTrace:()=>({bytes}),lineSegmentsForPage:(f,a,o)=>trace.segmentsFromOperatorList(f,a,o,[1,0,0,1,0,0]).segments,

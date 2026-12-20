@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {parseText} from '../js/pdfparse.js';
-import {visibleStrokes,pickWallLines,pickWallLinesAsync,outlineAreaPt2} from '../js/trace.js';
+import {traceRooms,visibleStrokes,pickWallLines,pickWallLinesAsync,outlineAreaPt2} from '../js/trace.js';
 import {consensusBoundaries} from '../js/boundary-consensus.js';
 
 function label(str,x,y,w=20,h=8){
@@ -17,6 +17,11 @@ const box={x0:0,y0:0,x1:300,y1:100};
 const segs=[...sides(10,1),...sides(110,2),...sides(210,3)];
 assert.equal(visibleStrokes([...segs,...sides(-100,1)],box).length,12);
 const opts={rooms:[room(1,40),room(2,150),room(3,250)],box,denom:100,recoverPrinted:true};
+// A capped flood on a blank page cannot create walls for later labels.
+const open=traceRooms({box:{x0:0,y0:0,x1:20,y1:20},segments:[],
+  rooms:Array.from({length:19},(_,i)=>({id:i,at:{x:i+1,y:1},area:1})),
+  denom:100,pxPerPt:1,maxCells:250});
+assert.ok(open.results.every(r=>r.code==='too-big' && !r.rings.length));
 const sync=pickWallLines(segs,opts);
 assert.equal(sync.stats.accepted,3);
 assert.deepEqual((await pickWallLinesAsync(segs,opts,async()=>{})).results,sync.results);

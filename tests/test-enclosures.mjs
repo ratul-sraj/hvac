@@ -24,6 +24,39 @@ for(const angle of [0,.19,-.12]){
   assert.equal(rooms.length,4);
   for(const r of rooms)assert.ok(Math.abs(r.areaPt2/(174*174)-1)<.05);
 }
+// A small, faded plan has too few rooms for the dense-grid fallback.
+// Check each quadrant independently so duplicate outlines cannot pass.
+for(const angle of [0,.12,-.19]){
+  image.data.fill(255);
+  const c=Math.cos(angle),s=Math.sin(angle);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const a=Math.abs((x-250)*c+(y-250)*s);
+    const b=Math.abs((y-250)*c-(x-250)*s);
+    if(Math.max(a,b)<=180.6 && (Math.min(a,b)<=.6 || Math.max(a,b)>=179.4))
+      image.data.fill(210,4*(y*w+x),4*(y*w+x)+3);
+  }
+  assert.ok(Math.abs(skewAngle(image.data,w,h)-angle)<.02);
+  const rooms=detectEnclosures(image,box,trace);
+  assert.equal(rooms.length,4);
+  const quadrants=new Set();
+  for(const {rings:[ring],areaPt2} of rooms){
+    assert.ok(Math.abs(areaPt2/180**2-1)<.1);
+    const xs=ring.map(p=>p.x-350),ys=ring.map(p=>p.y-450);
+    const dx=(Math.min(...xs)+Math.max(...xs))/2;
+    const dy=(Math.min(...ys)+Math.max(...ys))/2;
+    assert.ok(Math.abs(Math.abs(dx*c-dy*s)-90)<5);
+    assert.ok(Math.abs(Math.abs(dx*s+dy*c)-90)<5);
+    quadrants.add(Math.sign(dx)+','+Math.sign(dy));
+  }
+  assert.equal(quadrants.size,4);
+}
+// A pale annotation grid occupying just a corner is insufficient.
+image.data.fill(255);
+for(let y=50;y<=210;y++)for(let x=50;x<=210;x++){
+  if((x-50)%80 && (y-50)%80)continue;
+  image.data.fill(210,4*(y*w+x),4*(y*w+x)+3);
+}
+assert.equal(detectEnclosures(image,box,trace).length,0);
 const rect=x=>[[{x,y:0},{x:x+5,y:0},{x:x+5,y:5},{x,y:5}]];
 const candidates=new Map([[1,{rings:rect(0),areaM2:25}]]);
 const run=blocks=>consensusBoundaries([{id:1,at:{x:1,y:1}}],[candidates,candidates],blocks,new Set([1]),trace.outlineAreaPt2).size;

@@ -61,7 +61,20 @@ export function skewAngle(data,w,h){
     const i=(y*w+x)*4;
     if(data[i+3]>127&&data[i]+data[i+1]+data[i+2]<400)xy.push(x-w/2,y-h/2);
   }
-  if(xy.length<200)return 0;
+  // On pale scans the dark-ink sample can be empty. Sample at pixel
+  // resolution so a one-pixel partition cannot fall between strides.
+  // Reject dense backgrounds and bound the angular search cost.
+  if(xy.length<200){
+    xy.length=0;
+    for(let y=Math.floor(h*.12);y<h*.88;y++)for(let x=Math.floor(w*.12);x<w*.88;x++){
+      const i=(y*w+x)*4;
+      if(data[i+3]>127&&data[i]+data[i+1]+data[i+2]<690){
+        xy.push(x-w/2,y-h/2);
+        if(xy.length>40000)return 0;
+      }
+    }
+    if(xy.length<200)return 0;
+  }
   function score(angle){
     const c=Math.cos(angle),s=Math.sin(angle);
     hist.fill(0);
@@ -135,6 +148,11 @@ export function detectEnclosures(image,box,trace){
   // Require a dense group of simple regions. Furniture and text often
   // generate small pockets or highly irregular contours in this pass.
   const simple=faint.filter(r=>r.areaPt2>=area*.007 && r.rings[0].length<=48);
+  // A small plan may contain fewer than eight rooms. Require broad
+  // coverage by substantial contours and no competing solid enclosures.
+  if(!first.length && simple.length===faint.length && simple.length>=4 &&
+     simple.every(r=>r.areaPt2>=area*.03) &&
+     simple.reduce((sum,r)=>sum+r.areaPt2,0)>=area*.4)return simple;
   return simple.length>=8 && score(faint)>score(first)*1.3 ? faint : first;
 }
 

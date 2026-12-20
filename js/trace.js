@@ -370,7 +370,15 @@ export function regionAt(grid, w, h, cx, cy, opts = {}) {
     if (px < w - 1 && !seen[c + 1] && !grid[c + 1]) { seen[c + 1] = 1; stack.push(c + 1); }
     if (py > 0 && !seen[c - w] && !grid[c - w]) { seen[c - w] = 1; stack.push(c - w); }
     if (py < h - 1 && !seen[c + w] && !grid[c + w]) { seen[c + w] = 1; stack.push(c + w); }
-    if (opts.maxCells && cells.length > opts.maxCells) return { cells, areaPx: cells.length, bbox: { x0, y0, x1, y1 }, over: true };
+    // A capped flood leaves queued cells marked seen. A later seed touching
+    // that frontier belongs to the same oversized space, not a new room.
+    const ids = opts.regionOf;
+    if ((opts.maxCells && cells.length > opts.maxCells) ||
+        (ids && ((px > 0 && ids[c-1] === -2) || (px < w-1 && ids[c+1] === -2) ||
+                 (py > 0 && ids[c-w] === -2) || (py < h-1 && ids[c+w] === -2)))) {
+      if (ids) for (const queued of stack) ids[queued] = -2;
+      return { cells, areaPx: cells.length, bbox: { x0, y0, x1, y1 }, over: true };
+    }
   }
   return { cells, areaPx: cells.length, bbox: { x0, y0, x1, y1 }, over: false };
 }
@@ -721,7 +729,7 @@ function* extractRegionsGen(p) {
   let processed = 0;
   for (const s of seeds) {
     if (!(s.cell < 0 || grid[s.cell] || seen[s.cell])) {          // off-page, on a wall, or already flooded
-      const region = regionAt(grid, w, h, s.cx, s.cy, { seen, maxCells });
+      const region = regionAt(grid, w, h, s.cx, s.cy, { seen, maxCells, regionOf });
       if (region && region.over) {
         // Too big to be a room: mark its cells so its labels get a clear reason, and keep nothing.
         for (const c of region.cells) regionOf[c] = -2;
