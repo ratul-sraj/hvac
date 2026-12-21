@@ -24,6 +24,7 @@ export const TRACKABLE = true;
 
 /** Every event this tool may ever send. Anything else is dropped, not sent. */
 export const EVENTS = [
+  'calc_ready', 'export_excel', 'print_requested',
   'app_open',          // the calculator page was loaded
   'sample_loaded',     // the built-in sample drawing was loaded
   'plan_parsed',       // a PDF floor plan parsed successfully
@@ -42,7 +43,22 @@ export const EVENTS = [
 ];
 
 /** Coarse property names -> the ONLY values each may carry. Anything else is dropped. */
+// Use broad families only. Never transmit the input string or an exception.
+export function diagnosticContext(error, ua = globalThis.navigator?.userAgent || '') {
+  const browser = /Edg/i.test(ua) ? 'edge' : /Firefox|FxiOS/i.test(ua) ? 'firefox' :
+    /Chrome|CriOS/i.test(ua) ? 'chrome' : /Safari/i.test(ua) ? 'safari' : 'other';
+  const device = /Mobile|Android|iPad/i.test(ua) ? 'mobile' : 'desktop';
+  const kind = new Map([['TypeError','type'],['ReferenceError','reference'],['RangeError','range'],
+    ['SecurityError','security'],['QuotaExceededError','quota'],['NetworkError','network'],
+    ['AbortError','aborted'],['SyntaxError','syntax']]).get(error?.name) || 'other';
+  return {browser,device,kind,version:'v2_1'};
+}
+
 export const PROP_VALUES = {
+  browser:['edge','firefox','chrome','safari','other'],
+  device:['mobile','desktop'],
+  version:['v2_1'],
+  kind:['type','reference','range','security','quota','network','aborted','syntax','other'],
   // how data reached the app (a fixed mode the user chose, not plan content)
   source: ['sample', 'upload', 'schedule', 'manual', 'stored'],
   // who read a file
@@ -198,6 +214,7 @@ export function buildPayload(name, props, utms) {
   }
   if (Object.keys(clean).length) payload.p = clean;
 
+  if (['js_error','parse_failed','calc_empty','calc_ready','print_requested','export_excel'].includes(name)) return payload;
   const u = utms === undefined ? currentUtms() : (utms || {});
   for (const key of UTM_KEYS) {
     const token = normaliseUtm(u && u[key]);
@@ -242,7 +259,8 @@ export function track(name, props) {
   try {
     if (!TRACKABLE) return;
     if (rateLimitExceeded(name)) return;   // js_error and any future capped event
-    const payload = buildPayload(name, props);
+    if (globalThis.isPreview) return;
+    const payload = buildPayload(name, props, {});
     if (!payload) return;
     send(payload);
   } catch {

@@ -114,10 +114,10 @@ async function configureOcrOnce(mod) {
   if (typeof mod.configureOcr === 'function') mod.configureOcr(opts);
 }
 
-async function parseOneWithOcr(arrayBuffer, fileName, fileIdx, fileCount) {
+async function parseOneWithOcr(arrayBuffer, fileName, fileIdx, fileCount, force) {
   const mod = await loadOcrModule();
   await configureOcrOnce(mod);
-  return mod.ocrPdf(arrayBuffer, {
+  return mod.ocrPdf(arrayBuffer, { force,
     pdfjs,
     onProgress: (info) => onOcrProgress(info, fileName, fileIdx, fileCount),
   });
@@ -298,7 +298,13 @@ function finishUpload(added, skipped, failed, notes, serverError, readers, scann
     if (ocrEmpty) msg += ` | ${OCR_NO_ROOMS_MSG}`;
     if (serverError) msg = `Server: ${serverError}. These files were read in your browser. ${msg}`;
     setStatus(scanned || ocrEmpty ? 'warn' : (failed && !added ? 'err' : (failed || skipped || serverError ? 'warn' : 'ok')), msg);
-  if (!added) {
+  if (!added && !skipped && retryFile && !failed) {
+    window.dispatchEvent(new CustomEvent('ll-recovery',{detail:{
+      file:retryFile, scanned, tried:readers.has('ocr')
+    }}));
+  }
+  retryFile=null;
+  if (!added && !skipped) {
     // No usable room came out of this upload: record ONE coarse reason, then the calc-empty signal.
     noteParseFailed(uploadFailReason || (ocrEmpty ? 'no_rooms' : scanned ? 'no_text' : 'no_rooms'));
     noteCalcEmpty('upload');   // nothing usable came out of this upload
@@ -314,7 +320,7 @@ function finishUpload(added, skipped, failed, notes, serverError, readers, scann
   maybeAutoSetupPlan();
 }
 
-let cancelled=false,readingController;
+let cancelled=false,readingController,retryFile;
 function stopImport(){
   cancelled=true;
   readingController?.abort();
@@ -328,7 +334,7 @@ function finishStop(){
   saveSoon();
   window.dispatchEvent(new CustomEvent('ll-import',{detail:false}));
 }
-async function handleFiles(fileList) {
+async function handleFiles(fileList, forceOcr=false) {
   if (state.ui.busy) return;
   cancelled=false;
   const all = [...fileList];
@@ -336,6 +342,7 @@ async function handleFiles(fileList) {
   // PDF drawings to the server-or-browser path (or to OCR when the box is ticked).
   const schedules = all.filter(isScheduleUpload);
   const pdfs = all.filter(isPdfUpload);
+  retryFile=all.length===1 ? pdfs[0] : null;
   const freshPlan = all.length === 1 && !state.rooms.length;
   if (!pdfs.length && !schedules.length) {
     setStatus('err', NO_FILES_MSG);
@@ -354,7 +361,7 @@ async function handleFiles(fileList) {
   let ocrEmpty = false;
   // OCR is a choice for this upload: with it on, PDFs are read here in the
   // browser with tesseract, also when the Express server is there.
-  const useOcr = !!(el.ocrCheck && el.ocrCheck.checked);
+  const useOcr = forceOcr || !!(el.ocrCheck && el.ocrCheck.checked);
   // A fresh upload attempt: forget the last attempt's reason so this attempt's first reason wins.
   parseFailedSent = false;
   uploadFailReason = '';
@@ -418,7 +425,7 @@ async function handleFiles(fileList) {
       noteDetectedUnits(out);   // one plain line: what system the SHEET uses
       if (out.warnings && out.warnings.length) pushWarnings(out.warnings);
       readers.add('server');
-      track('plan_parsed', { reader: 'server' });
+      if (res.added) track('plan_parsed', { reader: 'server' });
       pagesRead += (out.files || []).reduce((s, info) => s + (info.pages || 0), 0);
       if (out.files && out.files.length) {
         for (const info of out.files) {
@@ -455,15 +462,17 @@ async function handleFiles(fileList) {
       const buf = await f.arrayBuffer();
       if (i === 0) openPlan(buf, { name: f.name, freshPlan });   // show the drawing while it is being read
       const out = useOcr
-        ? await parseOneWithOcr(buf, f.name, i, pdfs.length)
+        ? await parseOneWithOcr(buf, f.name, i, pdfs.length, forceOcr)
         : await parseOne(buf, f.name, i, pdfs.length);
       if(cancelled)return finishStop();
-      const res = addRooms(withSource(out.rooms, useOcr ? 'ocr' : 'pdf'));
+      const rows = withSource(out.rooms, useOcr ? 'ocr' : 'pdf');
+      for(const row of rows) if(row.source==='ocr'){row.include=false;row.pendingMeasurement=true;}
+      const res = addRooms(rows);
       added += res.added;
       skipped += res.skipped;
       noteDetectedUnits(out);   // one plain line: what system the SHEET uses
       readers.add(useOcr ? 'ocr' : 'browser');
-      track('plan_parsed', { reader: useOcr ? 'ocr' : 'browser' });
+      if (res.added) track('plan_parsed', { reader: useOcr ? 'ocr' : 'browser' });
       pagesRead += out.pages || 0;
       if (out.warnings && out.warnings.length) {
         pushWarnings(out.warnings.map((w) => `${f.name}: ${w}`));

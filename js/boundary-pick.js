@@ -89,6 +89,7 @@ export function wireBoundaryPick(api){
     pick.textContent='Pick room boundary';pick.setAttribute('aria-pressed','false');
     note.textContent=message;
   }
+  scanPage.id='findPageRooms';
   pick.onclick=()=>{
     if(active)return cancel();
     if(!plan.loaded||state.ui.traceBusy||state.ui.autoSetupBusy||shapeTools.pendingShape||plan.overlay?.hasDraft?.()){

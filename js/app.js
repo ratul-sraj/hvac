@@ -54,7 +54,7 @@ import { BASIS_FIELDS, basisFromProject, basisGaps, basisStats, basisLine, confi
 // Anonymous usage counting (js/usage.js): a strict allowlist of real actions plus
 // the utm_* campaign tags already in the URL. No cookies, no ids, no plan data —
 // see the module header. Every call is a no-op if counting is unavailable.
-import { track, bucketBytes, bucketPages, bucketRooms } from './usage.js';
+import { track, diagnosticContext, bucketBytes, bucketPages, bucketRooms } from './usage.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -454,8 +454,14 @@ function setProgress(text, pct) {
 }
 
 const computeProject=createProjectCalculator();
+let measuredLoad = false;
 function currentCalc() {
-  return computeProject(state.rooms, state.project);
+  const result = computeProject(state.rooms, state.project);
+  if (!measuredLoad && result.totals.tr > 0) {
+    measuredLoad = true;
+    track('calc_ready', HOME_DEMO ? {source:'sample'} : {});
+  }
+  return result;
 }
 
 /** The system every DISPLAYED figure follows. Never the calculation - js/calc.js is always SI. */
@@ -480,7 +486,7 @@ function noteCalcEmpty(source) {
 
 // The one drop-off signal: how far a visit got, sent on the way out (pagehide, or a hidden tab as a
 // fallback) through the existing beacon path. `exportedThisLoad` is set by the CSV download and by
-// opening the report; the rest is read live from state, so a restored project counts too.
+// requesting print or Excel; the rest is read live from state, so a restored project counts too.
 let leftSent = false;
 let exportedThisLoad = false;
 function leftPageStage() {
@@ -517,15 +523,15 @@ const JS_ERROR_AREAS = [
   [/pdfparse|ocr|schedule/i, 'parse'],
   [/trace|autotrace|overlay|planview/i, 'trace'],
   [/calc/i, 'calc'],
-  [/app|viewer|report/i, 'ui'],
+  [/app|studio|viewer|report/i, 'ui'],
 ];
 function jsErrorArea(source) {
   const s = String(source == null ? '' : source);
   for (const [re, area] of JS_ERROR_AREAS) if (re.test(s)) return area;
   return 'other';
 }
-function noteJsError(source) {
-  try { track('js_error', { area: jsErrorArea(source) }); } catch (e) { /* swallowed */ }
+function noteJsError(source,error) {
+  try { track('js_error', { area: jsErrorArea(source), ...diagnosticContext(error) }); } catch (e) { /* swallowed */ }
 }
 function initErrorTracking() {
   try {
@@ -533,14 +539,14 @@ function initErrorTracking() {
     window.addEventListener('error', (ev) => {
       try {
         const src = (ev && (ev.filename || (ev.error && ev.error.stack))) || '';
-        noteJsError(src);
+        noteJsError(src,ev.error);
       } catch (e) { /* the handler itself must never throw */ }
     });
     window.addEventListener('unhandledrejection', (ev) => {
       try {
         const r = ev && ev.reason;
         // classify by the stack only (a file name); a bare reason has no source file -> 'other'
-        noteJsError((r && typeof r === 'object' && r.stack) || '');
+        noteJsError((r && typeof r === 'object' && r.stack) || '',r);
       } catch (e) { /* the handler itself must never throw */ }
     });
   } catch (e) { /* counting must never break the app */ }
@@ -1947,5 +1953,5 @@ window.webhvac = {
   toCsv, calcRoom, normalizeRoom, planMoveShapeTo, planDetachShape, planPlaceAllRooms, planClearPlaced, planTraceOutlines, planTraceClear, planFillAreas, planUndoFill, plan, planDrawShape, planCommitShape, planShowShapeChooser, setUnits, detectUnits: (...a) => detectUnits(...a), planAutoSetup, maybeAutoSetupPlan, roomsHavePlanGeometry, planAutoSetupDone };
 
 import {studio} from './studio.js';
-if(!new URLSearchParams(location.search).has('classic'))studio({state,plan,currentCalc,renderAll,saveNow,saveSoon,syncProjectInputs,openDetail,closeDetail,clearDeleteUndo,handleFiles,basisGate,download,safeName,unloadPlan,openPlan,drawingIdentity,drawingBytesForTrace,planFitWidth,planRevealRoom,renderTable,ensureTableRoom,addRooms,stopImport,restored:hadStoredProject,homeDemo:HOME_DEMO,
+if(!new URLSearchParams(location.search).has('classic'))studio({track,markExported:()=>{exportedThisLoad=true},state,plan,currentCalc,renderAll,saveNow,saveSoon,syncProjectInputs,openDetail,closeDetail,clearDeleteUndo,handleFiles,basisGate,download,safeName,unloadPlan,openPlan,drawingIdentity,drawingBytesForTrace,planFitWidth,planRevealRoom,renderTable,ensureTableRoom,addRooms,stopImport,restored:hadStoredProject,homeDemo:HOME_DEMO,
   confirmed:p=>basisStats(savedBasis(p,basisClimate(p),{perType:BASIS_PER_TYPE})).complete});

@@ -145,7 +145,7 @@ export function studio(api){
     ${factors.slice(0,6).map(x=>`<div class="barlabel"><span>${esc(x.label)}</span><b>${fmt(x.w,0)}</b></div><div class="track"><div style="width:${100*x.w/factors[0].w}%"></div></div>`).join('')}
     <p class="quiet">${r.warnings.map(esc).join(' ')} ${esc(raw.reviewNote)}</p>
     <div class="line">${button('edit','Edit room')}${button('detail','Breakdown')}${plan.loaded?button('locate','Locate on plan','plan'):''}</div>
-    ${raw.pendingMeasurement?button('edit','Review outline','add','primary wide'):c.status==='check'&&!r.warnings.length?button('approve','Mark reviewed','review','primary wide'):c.status==='missing'?button('edit',raw.dimensionHint?'Review dimensions':'Enter area','add','primary wide'):c.status==='ok'?button('unverify','Reopen review') :''}
+    ${raw.pendingMeasurement?button('edit',raw.source==='ocr'?'Review OCR':'Review outline','add','primary wide'):c.status==='check'&&!r.warnings.length?button('approve','Mark reviewed','review','primary wide'):c.status==='missing'?button('edit',raw.dimensionHint?'Review dimensions':'Enter area','add','primary wide'):c.status==='ok'?button('unverify','Reopen review') :''}
     </article>`;
   }
   function paint(){
@@ -477,7 +477,32 @@ export function studio(api){
   };
   $('#progressBox').insertAdjacentHTML('afterend','<button class="action" id="stopReading" hidden>Stop import</button>');
   $('#stopReading').onclick=()=>{api.stopImport();tell('Stopping import. Any rooms already added are retained.')};
-  window.addEventListener('ll-import',e=>{$('#stopReading').hidden=!e.detail});
+  const recovery=document.createElement('section');
+  recovery.className='paper prompt';recovery.hidden=true;
+  $('#gate').before(recovery);
+  function clearRecovery(){recovery.hidden=true;recovery.replaceChildren()}
+  window.addEventListener('ll-import',e=>{
+    $('#stopReading').hidden=!e.detail;
+    if(e.detail)clearRecovery();
+  });
+  window.addEventListener('ll-replace',clearRecovery);
+  window.addEventListener('ll-recovery',({detail:{file,scanned,tried}})=>{
+    recovery.hidden=false;
+    recovery.innerHTML='<h2 tabindex="-1">'+(scanned?'No readable text found':'No rooms found')+'</h2>'+
+      '<p>'+(tried?'OCR could not identify rooms. Try a sharper scan or use the walls instead.':'Try local text recognition, or check the drawing scale and look for enclosed spaces. Review recovered areas before including them.')+'</p>'+
+      '<div class="line">'+(tried?'':button('retryOcr','Read with OCR','import','primary'))+
+      button('tryWalls','Find rooms on page','plan')+button('manual','Add room','add')+button('hideRetry','Dismiss')+'</div>';
+    recovery.querySelector('h2').focus();
+    const retry=recovery.querySelector('[data-do=retryOcr]');
+    if(retry)retry.onclick=()=>api.handleFiles([file],true);
+    recovery.querySelector('[data-do=tryWalls]').onclick=()=>{
+      go('plan');
+      const scan=$('#findPageRooms');
+      if(!plan.loaded||!scan)return tell('Wait for the PDF to open, then choose Find rooms on page.');
+      clearRecovery();scan.scrollIntoView({block:'center'});scan.click();
+    };
+    recovery.querySelector('[data-do=hideRetry]').onclick=clearRecovery;
+  });
   const split=$('#overviewPane');
   split.addEventListener('pointerdown',e=>{
     if(!e.target.matches('.grip'))return;
@@ -613,6 +638,7 @@ export function studio(api){
       if(!s.rooms.length)return tell('Add rooms before downloading.');
       const file=workbook(s,currentCalc(),api.basisGate().ok);
       api.download(api.safeName()+'.xlsx',file,file.type);
+      api.track('export_excel');api.markExported();
     }
   }
   function analysis(calc){
@@ -636,8 +662,15 @@ export function studio(api){
       if(!calc.totals.rooms)return tell('Include a room first.');
       const file=$('#epw').files[0];
       if(file?.size>1500000)return tell('Select a single-day EPW.');
-      const text=file?await file.text():'';
-      worker=new Worker(new URL('./profile-worker.js',import.meta.url),{type:'module'});
+      let text;
+      try {
+        text=file?await file.text():'';
+        if(!run.isConnected || worker)return;
+        worker=new Worker(new URL('./profile-worker.js',import.meta.url),{type:'module'});
+      } catch {
+        chart.textContent='Hourly check unavailable. Allow background workers or retry without a weather file. Your design totals are unchanged.';
+        return;
+      }
       run.textContent='Cancel';chart.textContent='Calculating…';
       const done=()=>{worker?.terminate();worker=null;run.textContent='Run 24 hours'};
       worker.onerror=()=>{done();chart.textContent='Could not compute weather profile.'};
@@ -649,7 +682,8 @@ export function studio(api){
         <div class="hourly">${data.profile.map(pt=>`<div title="Hour ${pt.hour} · ${fmt(pt.tr,2)} TR" style="height:${100*pt.tr/(peak.tr||1)}%"><small>${pt.hour}</small></div>`).join('')}</div>
         <details><summary>Hourly values</summary>${data.profile.map(pt=>`<p>Hour ${pt.hour} · ${fmt(pt.tr,2)} TR</p>`).join('')}</details>`;
       };
-      worker.postMessage({project:s.project,rooms:s.rooms,text});
+      try { worker.postMessage({project:s.project,rooms:s.rooms,text}); }
+      catch { done();chart.textContent='Hourly check unavailable. Your design totals are unchanged.'; }
     };
   }
 }

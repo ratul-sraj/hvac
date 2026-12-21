@@ -101,8 +101,7 @@ export function createProjectActions({
       }
       w.document.open(); w.document.write(html); w.document.close();
       track('report_opened');
-      markExported();   // the furthest stage for the left_page signal
-      setTimeout(() => { try { w.focus(); w.print(); } catch (e) { /* the user can press the button */ } }, 500);
+      setTimeout(() => { try { w.focus(); track('print_requested'); markExported(); w.print(); } catch (e) { /* the user can press the button */ } }, 500);
       setStatus('ok', 'Report opened in a new window.');
       return;
     }
@@ -111,7 +110,6 @@ export function createProjectActions({
     document.body.classList.add('reporting');
     el.reportClose.focus();
     track('report_opened');
-    markExported();   // the furthest stage for the left_page signal
     setStatus(null);
   }
 
@@ -130,6 +128,8 @@ export function createProjectActions({
     if (!frame || !frame.contentWindow) { setStatus('warn', 'The report is not open yet.'); return; }
     try {
       frame.contentWindow.focus();
+      track('print_requested');
+      markExported();
       frame.contentWindow.print();
     } catch (err) {
       setStatus('warn', `Could not open the print dialog (${(err && err.message) || err}). ` +

@@ -22,7 +22,7 @@ const ok = (label, cond, detail = "") => {
 };
 
 const ALL_EVENTS = [
-  "app_open", "sample_loaded", "plan_parsed", "schedule_imported", "trace_run",
+  "export_excel", "print_requested", "calc_ready", "app_open", "sample_loaded", "plan_parsed", "schedule_imported", "trace_run",
   "rooms_placed", "export_csv", "report_opened", "share_link_copied", "calc_empty",
   "parse_failed", "fill_none", "js_error", "left_page",
 ];
@@ -42,15 +42,15 @@ const postEvent = (rawBody, { base64 = false, path = "/api/event", method = "POS
 
 /* ---------- the allowlist is the surface -------------------------------- */
 ok("js/usage.js exposes the surface for tests (TRACKABLE boolean)", TRACKABLE === true);
-ok("js/usage.js exports exactly the fifteen events (plan_upload joined for the upload-size counter)",
-  Array.isArray(EVENTS) && EVENTS.length === 15 && ALL_EVENTS.every((e) => EVENTS.includes(e)),
+ok("js/usage.js exports exactly the eighteen events (plan_upload joined for the upload-size counter)",
+  Array.isArray(EVENTS) && EVENTS.length === 18 && ALL_EVENTS.every((e) => EVENTS.includes(e)),
   EVENTS.join(","));
-ok("the Lambda accepts exactly the same fifteen events (single source of truth)",
-  EVENT_NAMES instanceof Set && EVENT_NAMES.size === 15 && ALL_EVENTS.every((e) => EVENT_NAMES.has(e)));
+ok("the Lambda accepts exactly the same eighteen events (single source of truth)",
+  EVENT_NAMES instanceof Set && EVENT_NAMES.size === 18 && ALL_EVENTS.every((e) => EVENT_NAMES.has(e)));
 ok("lambda rejects an event that js/usage.js does not list",
   !EVENT_NAMES.has("page_scroll") && !EVENTS.includes("page_scroll"));
 ok("coarse property vocabulary has no free-text key",
-  Object.keys(PROP_VALUES).sort().join(",") === "area,pages,reader,reason,rooms,sizeBucket,source,stage",
+  Object.keys(PROP_VALUES).sort().join(",") === "area,browser,device,kind,pages,reader,reason,rooms,sizeBucket,source,stage,version",
   Object.keys(PROP_VALUES).join(","));
 // The upload-size counter is the newest way a drawing could leak: prove it can only ever travel as a
 // short band, never as a name, a path or an exact byte count.
