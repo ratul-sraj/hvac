@@ -1,0 +1,7 @@
+body{margin:0;color:#153046;background:#f5f9fa;font:17px/1.6 system-ui,sans-serif}
+main{max-width:44rem;margin:auto;padding:6vh 5vw}
+h1,h2{line-height:1.14;letter-spacing:-.03em}
+a{color:#00675f;font-weight:600}
+table{width:100%;margin:1rem 0;border-collapse:collapse;background:white;font-size:clamp(13px,3vw,16px)}
+td,th{padding:8px 4px;border-bottom:1px solid #cfdee0;text-align:right}
+th:first-child{text-align:left}

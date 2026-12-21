@@ -336,3 +336,9 @@
   #studio #projectTitle{grid-area:1 / 2;align-self:end}
   #studio #saveFlag{grid-area:2 / 2;align-self:start;margin:0;font-size:11px;line-height:1.25}
 }
+
+#guide{padding:14px;margin-bottom:12px}
+#guide ol{display:flex;list-style:none;gap:5px;margin:0;padding:0}
+#guide li{flex:1;border-top:3px solid var(--line);padding-top:5px;color:var(--muted);font-size:clamp(11px,2vw,14px)}
+#guide [aria-current]{border-color:var(--accent);color:var(--accent);font-weight:bold}
+#example a{display:block;padding:10px;color:var(--accent)}

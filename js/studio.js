@@ -75,12 +75,12 @@ export function studio(api){
     <div id="page">
     <div id="heading"><div><div class="overline" id="place"></div><h1 id="title"></h1></div><div class="spacer"></div><div id="actions"></div></div>
     <div id="demoNotice" class="paper" role="note" ${api.homeDemo?'':'hidden'}><strong>Temporary sample.</strong> Changes stay in this demo and do not replace your saved work. Reloading starts a fresh sample. To keep a copy, open Projects and choose Save version, or export the project. <a href="app.html">Return to my draft</a>.</div>
-    <div id="gate"></div><div id="metrics"></div>
+    <section id="guide" class="paper" aria-label="Calculation progress"></section><div id="gate"></div><div id="metrics"></div>
     <section id="welcome" class="paper"><div class="intro"><span class="overline">Start a project</span><h2>Calculate cooling loads<br>from your floor plan.</h2>
     <p>Import a drawing or room schedule, review the rooms and export your estimate.</p>
     <div class="line">${button('upload','Choose files','import','primary')}${button('manual','Add room','add')}</div>
     <p class="fine">PDF, CSV, TSV or XLSX · Drop files here</p></div>
-    <div id="example"><div class="line"><strong>Office floor</strong><span class="spacer"></span><span>8 rooms</span></div>${preview}${button('example','Explore sample project','arrow')}</div></section>
+    <div id="example"><div class="line"><strong>Office floor</strong><span class="spacer"></span><span>8 rooms</span></div>${preview}${button('example','Explore sample project','arrow')}<a href="sample-report.html" target="_blank" rel="noopener">Read sample report ↗</a></div></section>
     <div id="starts"><h2>More ways to start</h2><div class="startlist">${[['tower','Office drawing','Multi-room PDF','plan'],['house','House plan','Residential PDF','folder'],['open','Open project','LoadLens JSON','reports']].map(([k,t,d,i])=>`<button data-do="${k}" class="paper">${icon(i)}<div><b>${t}</b><small>${d}</small></div>${icon('arrow')}</button>`).join('')}</div></div>
     <section id="overviewPane"></section>
     <div id="sections"></div>
@@ -171,8 +171,17 @@ export function studio(api){
     $('#actions').innerHTML=overview&&n?button('import','Add files','add')+button('review',count+' to review','review','primary'):view==='folder'?button('checkpoint','Save version','add','primary'):view==='rooms'?button('manual','Add room','add','primary'):'';
     const metrics=t.units==="ip"?[["Cooling load",fmt(t.tr,2),"TR"],["Total heat",fmt(t.totalBtuh,0),"BTU/h"],["Supply air",t.supplyOk?fmt(t.cfm,0):"—","CFM"],["Conditioned area",fmt(t.areaSqft),"ft²"],["Included rooms",t.rooms,"/ "+n]]:[['Cooling load',fmt(t.tr,2),'TR'],['Total heat',fmt(t.totalW/1000,2),'kW'],['Supply air',t.supplyOk?fmt(t.ls,0):'—','L/s'],['Conditioned area',fmt(t.area),'m²'],['Included rooms',t.rooms,'/ '+n]];
     const ready=api.basisGate().ok;
+    const guide=$('#guide');
+    guide.hidden=!['overview','results','import','reports'].includes(view);
+    const usable=t.rooms>0&&t.tr>0, missing=s.rooms.filter(r=>r.areaUnknown||!(r.area>0)).length;
+    const step=!n?(hasPlan?1:0):!usable?1:!ready?2:view==='reports'?4:3;
+    guide.innerHTML=`<ol>${['Upload','Rooms','Design basis','Tonnage','Report'].map((name,i)=>
+      `<li ${i===step?'aria-current="step"':''}>${i+1} ${name}</li>`).join('')}</ol>
+      ${n?`<p>${n-missing} of ${n} rows have areas · ${missing} missing · ${n-t.rooms} excluded from totals. Check room measurements and drawing scale before issuing.</p>
+      <div class="line">${button('review','Review rooms ('+count+')','review')}
+      ${usable&&ready?button('tonnageReport','Generate Tonnage Report','reports','primary'):''}</div>`:hasPlan?'Check the drawing scale and find room outlines or enter areas manually.':''}`;
     $('#gate').hidden=ready||!n||view==='design';
-    $('#gate').innerHTML=button('basis','Review design basis','design')+'<span>Confirm the assumptions to unlock totals and exports.</span>';
+    $('#gate').innerHTML=button('basis','Review design basis','design')+'<span>Check climate, indoor conditions and construction. Confirm the inputs used for totals and exports.</span>';
     if(!ready)metrics.splice(0,3,['Room checks',count,'remaining']);
     $('#metrics').classList.toggle('compact',!ready);
     $('#metrics').hidden=!n;
@@ -277,6 +286,9 @@ export function studio(api){
       if(id==='review'){filter='needs';term='';pick=review(s.rooms,currentCalc()).find(c=>c.needs)?.index??0}
       if(id==='overview'){filter='all';term=''}
       return go(id);
+    }
+    if(id==='tonnageReport'&&api.basisGate().ok&&currentCalc().totals.tr>0){
+      go('reports');$('#btnPrint2').click();return;
     }
     if(id==='basis'){go('design');$('#basisBlock').open=true;$('#basisBlock').scrollIntoView({block:'center'})}
     if(id==='sendcopy')$('#btnSave').click();
