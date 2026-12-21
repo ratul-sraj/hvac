@@ -567,6 +567,13 @@ function saveNow() {
   clearTimeout(saveTimer);
   saveTimer=null;
   try {
+    const project=state.project;
+    const title=document.getElementById('proj-name');
+    if(state.rooms.length && project.name===DEFAULT_PROJECT.name && document.activeElement!==title){
+      const first=state.rooms[0];
+      project.name=[project.city,first.level||first.name||'Cooling load',new Date().toLocaleDateString()].filter(Boolean).join(' · ');
+      if(title)title.value=project.name;
+    }
     const stored=storeDraft(localStorage,STORAGE_KEY,JSON.stringify({
       v: 1, project: state.project, rooms: state.rooms,
       // The plan mode is remembered too, so a reload hands the panel back as the user left it.

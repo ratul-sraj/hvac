@@ -82,6 +82,7 @@ export function studio(api){
     <p class="fine">PDF, CSV, TSV or XLSX · Drop files here</p></div>
     <div id="example"><div class="line"><strong>Office floor</strong><span class="spacer"></span><span>8 rooms</span></div>${preview}${button('example','Explore sample project','arrow')}<a href="sample-report.html" target="_blank" rel="noopener">Read sample report ↗</a></div></section>
     <div id="starts"><h2>More ways to start</h2><div class="startlist">${[['tower','Office drawing','Multi-room PDF','plan'],['house','House plan','Residential PDF','folder'],['open','Open project','LoadLens JSON','reports']].map(([k,t,d,i])=>`<button data-do="${k}" class="paper">${icon(i)}<div><b>${t}</b><small>${d}</small></div>${icon('arrow')}</button>`).join('')}</div></div>
+    <section id="recent" class="paper"><div class="line"><strong>Local projects</strong><span class="spacer"></span>${button('fresh','Start New Project','add')}</div><div id="recentList"></div></section>
     <section id="overviewPane"></section>
     <div id="sections"></div>
     <section id="extra"></section>
@@ -160,6 +161,7 @@ export function studio(api){
     const empty=!n&&view==='overview',overview=view==='overview',reviewing=view==='review',hasPlan=!sections.plan.classList.contains('hidden');
     for(const [key,el] of Object.entries(sections))el.hidden=key!==view;
     $('#detailPanel').hidden=!['rooms','plan'].includes(view);
+    $('#recent').hidden=!overview||api.homeDemo;
     $('#welcome').hidden=$('#starts').hidden=!empty;
     $('#overviewPane').hidden=!((overview||reviewing)&&n);
     $('#extra').innerHTML='';
@@ -538,6 +540,22 @@ export function studio(api){
     $('#netKW').oninput=$('#unitCount').oninput=update;
   }
 
+  async function recentProjects(){
+    if(api.homeDemo)return;
+    const host=$('#recentList');
+    try{
+      const seen=new Set();
+      const recent=(await versions()).filter(rec=>{
+        const key=rec.project.studioId||rec.id;
+        if(seen.has(key))return false;
+        seen.add(key);return true;
+      }).slice(0,3);
+      host.innerHTML=recent.length?'<p>Recent saves · Restore keeps a version of your current work.</p>'+recent.map(rec=>
+        `<button class="action" data-do="Restore" data-record="${esc(rec.id)}">${esc(rec.project.name)} · ${rec.rooms.length} rooms · ${new Date(rec.at).toLocaleString()}</button>`
+      ).join(''):'Your draft autosaves here. Saved versions will appear below.';
+    }catch{host.textContent='Local versions unavailable. Back up your draft as JSON.'}
+  }
+  recentProjects();
   remember();filter=first==='review'?'needs':'all';go(views[first]?first:'overview');
   async function saveVersion(tag='Manual'){
     if(s.ui.busy||s.ui.traceBusy||s.ui.autoSetupBusy)throw Error('Finish processing the drawing before saving a version.');
@@ -549,7 +567,9 @@ export function studio(api){
       const history=Array.isArray(data.project.studioHistory)?data.project.studioHistory:[];
       data.project.studioHistory=[...history.slice(-19),{revision:data.project.revision||'Draft',at:new Date().toISOString(),note:data.project.revisionNote||''}];
     }
-    return checkpoint(data,bytes,thumbnail($('#planView canvas')),tag);
+    const saved=await checkpoint(data,bytes,thumbnail($('#planView canvas')),tag);
+    recentProjects();
+    return saved;
   }
   async function library(){
     const extra=$('#extra');
@@ -580,14 +600,14 @@ export function studio(api){
     }
     if(id==='fresh'){
       if(!confirm('Start a new project? Your current project will be saved as a version first.'))return;
-      if(s.rooms.length||plan.loaded)await saveVersion('Before new project');
+      await saveVersion('Before new project');
       link.disconnect();
       await api.unloadPlan();restore({rooms:[],project:{...DEFAULT_PROJECT}});resetUndo();go('overview');return;
     }
     const rec=(await versions()).find(x=>x.id===el.dataset.record);
     if(!rec)throw Error('This version is unavailable.');
     if(id==='Remove'){
-      if(confirm('Remove this saved version from this browser?')){await removeVersion(rec.id);library()}
+      if(confirm('Remove this saved version from this browser?')){await removeVersion(rec.id);recentProjects();library()}
     }else if(id==='Compare'){
       if(!api.basisGate().ok||!api.confirmed(rec.project))return tell('Confirm the design basis on both versions before comparing totals.');
       const c=comparison(s.project,s.rooms,rec);
@@ -599,7 +619,7 @@ export function studio(api){
     }else{
       const bytes=rec.file?await getFile(rec.file):null;
       if(rec.file&&!bytes)throw Error('Saved drawing is missing.');
-      if(s.rooms.length||plan.loaded)await saveVersion('Before switching');
+      await saveVersion('Before switching');
       link.disconnect();
       if(id==='Duplicate'){rec.project.name+=' · Copy';rec.project.studioId=crypto.randomUUID()}
       await api.unloadPlan();
@@ -656,7 +676,7 @@ export function studio(api){
   function analysis(calc){
     if(worker){worker.terminate();worker=null}
     $('#extra').innerHTML=`<div class="paper prompt"><h2>Compare a design alternative</h2><p>Change one assumption to see its effect without editing this project.</p>
-      <div class="line"><select id="assumption" aria-label="Assumption"><option value="inDb">Indoor temperature °C</option><option value="safety">Safety margin %</option><option value="uGlass">Glass U-value W/m²K</option><option value="sc">Shading coefficient</option></select><input aria-label="Alternative value" type="number" step="any" id="candidate"></div><p id="impact"></p>
+      <div class="line"><select id="assumption" aria-label="Assumption"><option value="inDb">Indoor temperature °C</option><option value="safety">Safety margin %</option><option value="uGlass">Glass U-value W/m²K</option><option value="sc">Shading coefficient</option></select><input aria-label="Alternative value" type="number" step="any" id="candidate"></div><button class="action" id="resetScenario">Reset alternative</button><p id="impact" role="status"></p>
       <h2>Hourly cross-check</h2><p>Fixed occupancy and instantaneous loads using the bundled Cochin weather day, 10 February. This is a sensitivity check, independent of the design totals. Choose a single-day EPW to substitute your own weather.</p>
       <div class="line"><input aria-label="Weather file" type="file" accept=".epw" id="epw"><button class="action" id="simulate">Run 24 hours</button></div>
       <div id="profile" role="status"></div></div>`;
@@ -665,9 +685,12 @@ export function studio(api){
       const v=input.valueAsNumber,range={inDb:[10,35],safety:[0,100],uGlass:[0,20],sc:[0,1]}[key.value];
       if(!Number.isFinite(v)||v<range[0]||v>range[1]){$('#impact').textContent='Enter a value between '+range.join(' and ');return}
       const alt=calcProject(s.rooms,{...s.project,[key.value]:v}).totals;
-      $('#impact').textContent=fmt(calc.totals.tr,2)+' TR → '+fmt(alt.tr,2)+' TR   (Δ '+fmt(alt.tr-calc.totals.tr,2)+' TR)';
+      const base=calc.totals.tr,delta=alt.tr-base;
+      $('#impact').textContent=`Current ${s.project[key.value]} → ${fmt(base,2)} TR · Alternative ${v} → ${fmt(alt.tr,2)} TR · Change ${fmt(delta,2)} TR`+
+        (base>0?` (${fmt(100*delta/base,1)}%)`:'');
     };
     key.onchange=()=>{input.value=s.project[key.value];check()};key.onchange();input.oninput=check;
+    $('#resetScenario').onclick=key.onchange;
     const run=$('#simulate'),chart=$('#profile');
     run.onclick=async()=>{
       if(worker){worker.terminate();worker=null;run.textContent='Run 24 hours';chart.textContent='Cancelled';return}
