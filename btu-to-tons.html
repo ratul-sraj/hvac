@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTU/h to tons converter | LoadLens</title>
+<meta name="description" content="Convert hourly cooling capacity to refrigeration tons and kilowatts using 12,000 BTU/h per ton.">
+<link rel="canonical" href="https://loadlens.net/btu-to-tons.html">
+<link rel="stylesheet" href="css/guide.css"></head>
+<body><main>
+<a href="index.html">LoadLens</a> / Cooling design
+<h1>BTU/h to tons converter</h1>
+<p>Convert hourly cooling capacity to refrigeration tons and kilowatts using 12,000 BTU/h per ton.</p>
+<label for="rate">Cooling capacity in BTU/h</label>
+<input type="number" min="0" step="any" id="rate" value="18000">
+<output for="rate" aria-live="polite"></output><script src="js/convert.js" defer></script>
+<a class="tool" href="app.html?view=results">Compare with calculated demand →</a>
+<h2>Convert cooling capacity</h2>
+<p>Divide BTU/h by 12,000 for US refrigeration tons. Multiply tons by 3.51685 for approximate cooling kW.</p>
+<aside><strong>Worked example</strong><p>18,000 BTU/h is 1.5 TR or about 5.28 kW. A 36,000 BTU/h system delivers 3 TR at its rated conditions.</p></aside>
+<h2>Before using the result</h2>
+<p>BTU is energy. This conversion requires a rate per hour. Check the rating conditions before comparing the result with your building load.</p>
+<nav><a href="method.html">Calculation method</a> · <a href="sample-report.html">Sample report</a></nav>
+</main></body></html>

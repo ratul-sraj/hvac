@@ -48,4 +48,10 @@
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
+  <url><loc>https://loadlens.net/free-hvac-load-calculator.html</loc></url>
+  <url><loc>https://loadlens.net/ac-tonnage-calculator.html</loc></url>
+  <url><loc>https://loadlens.net/pdf-cooling-load.html</loc></url>
+  <url><loc>https://loadlens.net/commercial-hvac-load.html</loc></url>
+  <url><loc>https://loadlens.net/room-by-room-load.html</loc></url>
+  <url><loc>https://loadlens.net/btu-to-tons.html</loc></url>
 </urlset>

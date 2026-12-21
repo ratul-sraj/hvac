@@ -556,6 +556,8 @@ export function studio(api){
     }catch{host.textContent='Local versions unavailable. Back up your draft as JSON.'}
   }
   recentProjects();
+  const requested=new URLSearchParams(location.search).get('view');
+  if(!api.homeDemo&&['overview','rooms','results','design','import'].includes(requested))first=requested;
   remember();filter=first==='review'?'needs':'all';go(views[first]?first:'overview');
   async function saveVersion(tag='Manual'){
     if(s.ui.busy||s.ui.traceBusy||s.ui.autoSetupBusy)throw Error('Finish processing the drawing before saving a version.');
