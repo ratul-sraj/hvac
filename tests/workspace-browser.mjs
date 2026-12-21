@@ -51,12 +51,14 @@ try{
   await page.waitForFunction(()=>document.querySelector('#saveFlag').textContent==='Saved locally');
   await click('#simulate');
   await page.waitForSelector('.hourly div:nth-child(24)');
+  await click('#resetScenario');
+  assert.match(await page.$eval('#impact',el=>el.textContent),/Change 0.00 TR/);
   await nav('folder');
   await click('[data-do=checkpoint]');
   await page.waitForSelector('[data-do=Restore]');
   await nav('reports');
   assert.equal(await page.$eval('[data-do=excel]',el=>el.disabled),false);
-  await click('#btnPrint2');
+  await click('#guide [data-do=tonnageReport]');
   await page.waitForFunction(()=>document.querySelector('#reportFrame').srcdoc.includes('Outstanding room checks'));
   await click('#reportClose');
   await nav('overview');

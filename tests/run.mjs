@@ -82,6 +82,7 @@ function runStandalone(label, file) {
 const STANDALONE_NODE = [
   ["plan/geometry", "tests/test-planview.mjs"],
   ["room outlines", "tests/test-trace.mjs"],
+  ["diagnostic privacy", "tests/diagnostic-privacy.mjs"],
   ["page scan", "tests/test-enclosures.mjs"],
   ["room recovery", "tests/test-room-recovery.mjs"],
   ["input guards", "tests/test-input-guards.mjs"],

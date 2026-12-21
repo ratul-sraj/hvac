@@ -98,6 +98,7 @@ export function studio(api){
   document.body.classList.add('studio-active');
 
   let hist=historyStack(),worker=null;
+  let lastGuide='';
   let view='overview',pick=0,mode='heat',filter='needs',term='',limit=60,prevCount=s.rooms.length;
   let timer;
   if(api.restored)$('#saveFlag').textContent='Restored locally';
@@ -170,18 +171,20 @@ export function studio(api){
     $('#rail [data-do="review"] span').textContent=count?'Review · '+count:'Review';
     $('#place').textContent=(s.project.city||'Custom')+'  /  '+(s.project.country||'Design');
     $('#title').textContent=empty?'New project':views[view];
-    $('#actions').innerHTML=overview&&n?button('import','Add files','add')+button('review',count+' to review','review','primary'):view==='folder'?button('checkpoint','Save version','add','primary'):view==='rooms'?button('manual','Add room','add','primary'):'';
+    $('#actions').innerHTML=overview&&n?button('import','Add files','add'):view==='folder'?button('checkpoint','Save version','add','primary'):view==='rooms'?button('manual','Add room','add','primary'):'';
     const metrics=t.units==="ip"?[["Cooling load",fmt(t.tr,2),"TR"],["Total heat",fmt(t.totalBtuh,0),"BTU/h"],["Supply air",t.supplyOk?fmt(t.cfm,0):"—","CFM"],["Conditioned area",fmt(t.areaSqft),"ft²"],["Included rooms",t.rooms,"/ "+n]]:[['Cooling load',fmt(t.tr,2),'TR'],['Total heat',fmt(t.totalW/1000,2),'kW'],['Supply air',t.supplyOk?fmt(t.ls,0):'—','L/s'],['Conditioned area',fmt(t.area),'m²'],['Included rooms',t.rooms,'/ '+n]];
     const ready=api.basisGate().ok;
     const guide=$('#guide');
     guide.hidden=!['overview','results','import','reports'].includes(view);
     const usable=t.rooms>0&&t.tr>0, missing=s.rooms.filter(r=>r.areaUnknown||!(r.area>0)).length;
     const step=!n?(hasPlan?1:0):!usable?1:!ready?2:view==='reports'?4:3;
-    guide.innerHTML=`<ol>${['Upload','Rooms','Design basis','Tonnage','Report'].map((name,i)=>
+    const guideMarkup=`<ol>${['Upload','Rooms','Design basis','Tonnage','Report'].map((name,i)=>
       `<li ${i===step?'aria-current="step"':''}>${i+1} ${name}</li>`).join('')}</ol>
       ${n?`<p>${n-missing} of ${n} rows have areas · ${missing} missing · ${n-t.rooms} excluded from totals. Check room measurements and drawing scale before issuing.</p>
-      <div class="line">${button('review','Review rooms ('+count+')','review')}
+      <div class="line">${button('review','Review rooms ('+count+')','review',ready?'':'primary')}
       ${usable&&ready?button('tonnageReport','Generate Tonnage Report','reports','primary'):''}</div>`:hasPlan?'Check the drawing scale and find room outlines or enter areas manually.':''}`;
+    // Keep focused buttons mounted across autosave refreshes.
+    if(guideMarkup!==lastGuide){guide.innerHTML=guideMarkup;lastGuide=guideMarkup;}
     $('#gate').hidden=ready||!n||view==='design';
     $('#gate').innerHTML=button('basis','Review design basis','design')+'<span>Check climate, indoor conditions and construction. Confirm the inputs used for totals and exports.</span>';
     if(!ready)metrics.splice(0,3,['Room checks',count,'remaining']);

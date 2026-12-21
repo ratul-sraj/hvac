@@ -51,13 +51,13 @@ export function diagnosticContext(error, ua = globalThis.navigator?.userAgent ||
   const kind = new Map([['TypeError','type'],['ReferenceError','reference'],['RangeError','range'],
     ['SecurityError','security'],['QuotaExceededError','quota'],['NetworkError','network'],
     ['AbortError','aborted'],['SyntaxError','syntax']]).get(error?.name) || 'other';
-  return {browser,device,kind,version:'v2_1'};
+  return {browser,device,kind,version:'v2_0'};
 }
 
 export const PROP_VALUES = {
   browser:['edge','firefox','chrome','safari','other'],
   device:['mobile','desktop'],
-  version:['v2_1'],
+  version:['v2_0'],
   kind:['type','reference','range','security','quota','network','aborted','syntax','other'],
   // how data reached the app (a fixed mode the user chose, not plan content)
   source: ['sample', 'upload', 'schedule', 'manual', 'stored'],
@@ -260,6 +260,10 @@ export function track(name, props) {
     if (!TRACKABLE) return;
     if (rateLimitExceeded(name)) return;   // js_error and any future capped event
     if (globalThis.isPreview) return;
+    if (name === "parse_failed" || name === "calc_empty") {
+      const {browser,device,version}=diagnosticContext();
+      props={...props,browser,device,version};
+    }
     const payload = buildPayload(name, props, {});
     if (!payload) return;
     send(payload);

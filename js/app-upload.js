@@ -326,6 +326,7 @@ function stopImport(){
   readingController?.abort();
 }
 function finishStop(){
+  retryFile=null;
   state.ui.busy=false;
   el.dropzone.classList.remove('busy');
   setProgress(null);
