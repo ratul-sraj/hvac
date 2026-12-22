@@ -1281,6 +1281,8 @@ async function openPlan(bytes, opts) {
   // from it is tagged with it, and the overlay paints only shapes that match the drawing now loaded.
   resetBoundaryPick?.();
   if(shapeTools.pendingShape?.picked)planCommitShape(null);
+  // Mixed imports can contain labels in unrelated coordinate systems.
+  plan.useScanLabels = !o.scanUpload || !!o.freshPlan;
   plan.freshPlan = !!o.freshPlan;
   plan.drawingId = drawingIdentity(bytes);
   plan.loaded = false;               // until the viewer has really shown it (set at the end of the try)
@@ -1372,6 +1374,7 @@ async function openPlan(bytes, opts) {
     planSync();
     plan.loaded = true;window.dispatchEvent(new Event('ll-render'));   // on screen now — the auto-setup waits for this AND for the rooms to exist
     if (keep) storeDrawing(keep, o.name);
+    if(o.scanUpload)resetBoundaryPick?.automatic();
     // A drawing just loaded: if rooms still carry shapes measured on an EARLIER drawing, say so (with
     // the count) and keep the one-click removal control in step. A restore of the SAME drawing finds
     // no stale shapes, so nothing is said and nothing changes.

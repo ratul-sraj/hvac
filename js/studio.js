@@ -75,7 +75,7 @@ export function studio(api){
     <div id="page">
     <div id="heading"><div><div class="overline" id="place"></div><h1 id="title"></h1></div><div class="spacer"></div><div id="actions"></div></div>
     <div id="demoNotice" class="paper" role="note" ${api.homeDemo?'':'hidden'}><strong>Temporary sample.</strong> Changes stay in this demo and do not replace your saved work. Reloading starts a fresh sample. To keep a copy, open Projects and choose Save version, or export the project. <a href="app.html">Return to my draft</a>.</div>
-    <section id="guide" class="paper" aria-label="Calculation progress"></section><div id="gate"></div><div id="metrics"></div>
+    <section id="guide" class="paper" aria-label="Calculation progress"></section><section class="paper prompt" id="pageScan" role="status" hidden></section><div id="gate"></div><div id="metrics"></div>
     <section id="welcome" class="paper"><div class="intro"><span class="overline">Start a project</span><h2>Calculate cooling loads<br>from your floor plan.</h2>
     <p>Import a drawing or room schedule, review the rooms and export your estimate.</p>
     <div class="line">${button('upload','Choose files','import','primary')}${button('manual','Add room','add')}</div>
@@ -150,7 +150,25 @@ export function studio(api){
     ${raw.pendingMeasurement?button('edit',raw.source==='ocr'?'Review OCR':'Review outline','add','primary wide'):c.status==='check'&&!r.warnings.length?button('approve','Mark reviewed','review','primary wide'):c.status==='missing'?button('edit',raw.dimensionHint?'Review dimensions':'Enter area','add','primary wide'):c.status==='ok'?button('unverify','Reopen review') :''}
     </article>`;
   }
+  let scanSummary=null;
+  function paintScan(){
+    const panel=$('#pageScan'),info=scanSummary;
+    panel.hidden=!info||!['overview','import','review'].includes(view);
+    $('#guide').classList.toggle('reviewing-outlines',!!info?.total&&!panel.hidden);
+    const retry=$('[data-do=tryWalls]');
+    if(retry)retry.hidden=!!info?.total;
+    if(!info)return;
+    const text=info.busy?'Checking room boundaries on page '+info.page+'…':
+      `<strong>Page ${info.page} · ${info.total} suggested ${info.total===1?'outline':'outlines'}</strong>
+       <p>${info.located?info.located+' room labels · '+info.missing+' still unmatched':'No room labels to match'}</p>
+       ${info.total?`<p>Both scans agree on ${info.agreed} of ${info.total} outlines. ${info.agreed<info.total?'Check the others for missing walls and merged rooms.':''}</p>`:''}
+       ${info.total?'Verify scale and edges before assigning. These suggestions do not affect totals.':'Use the drawing to check any missing rooms.'}
+       <div class="line">${info.total?button('reviewScan','Review outlines','plan','primary'):button('plan','Open drawing','plan')}</div>`;
+    if(panel.dataset.content!==text){panel.innerHTML=text;panel.dataset.content=text}
+  }
+  window.addEventListener('ll-page-scan',e=>{scanSummary=e.detail;paintScan()});
   function paint(){
+    paintScan();
     if(!s.rooms.length&&view==='review')$('#studioModal').close();
     const calc=currentCalc(),t=calc.totals,n=s.rooms.length;
     const detected=s.rooms.filter(r=>r.at&&Number.isFinite(Number(r.at.x))&&Number.isFinite(Number(r.at.y)));
@@ -291,6 +309,13 @@ export function studio(api){
       if(id==='review'){filter='needs';term='';pick=review(s.rooms,currentCalc()).find(c=>c.needs)?.index??0}
       if(id==='overview'){filter='all';term=''}
       return go(id);
+    }
+    if(id==='reviewScan'){
+      if(s.ui.busy||s.ui.autoSetupBusy||s.ui.traceBusy)return tell('Finish processing the plan before review.');
+      clearRecovery();go('plan');
+      const scan=$('#findPageRooms');
+      scan.scrollIntoView({block:'center'});if(!scan.hidden)scan.click();
+      return;
     }
     if(id==='tonnageReport'&&api.basisGate().ok&&currentCalc().totals.tr>0){
       go('reports');$('#btnPrint2').click();return;
@@ -505,10 +530,11 @@ export function studio(api){
   window.addEventListener('ll-replace',clearRecovery);
   window.addEventListener('ll-recovery',({detail:{file,scanned,tried}})=>{
     recovery.hidden=false;
-    recovery.innerHTML='<h2 tabindex="-1">'+(scanned?'No readable text found':'No rooms found')+'</h2>'+
+    recovery.innerHTML='<h2 tabindex="-1">'+(scanned?'No readable text found':'No room labels found')+'</h2>'+
       '<p>'+(tried?'OCR could not identify rooms. Try a sharper scan or use the walls instead.':'Try local text recognition, or check the drawing scale and look for enclosed spaces. Review recovered areas before including them.')+'</p>'+
       '<div class="line">'+(tried?'':button('retryOcr','Read with OCR','import','primary'))+
       button('tryWalls','Find rooms on page','plan')+button('manual','Add room','add')+button('hideRetry','Dismiss')+'</div>';
+    paintScan();
     recovery.querySelector('h2').focus();
     const retry=recovery.querySelector('[data-do=retryOcr]');
     if(retry)retry.onclick=()=>api.handleFiles([file],true);

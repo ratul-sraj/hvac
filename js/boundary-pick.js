@@ -1,5 +1,5 @@
-import {detectEnclosures} from './enclosed-spaces.js';
-import {ringsOverlap} from './autotrace.js';
+import {combineScans,scanBoth} from './page-detection.js';
+import {isFittingName} from './labelclass.js';
 import {doorwayJoins} from './doorways.js';
 import {scanWalls} from './scan-walls.js';
 import {ringIsUsable,roundRing} from './polyshape.js';
@@ -49,7 +49,35 @@ export function boundaryAt(trace,segments,box,point,denom){
 
 // Render at bounded resolution in unrotated page coordinates. No pixels
 // leave the browser. The proposals are never committed by the detector.
-export async function scanPageRooms(pg,trace,makeCanvas=()=>document.createElement('canvas'),options){
+async function scanRaster(image,box,trace,signal){
+  signal?.throwIfAborted();
+  if(typeof Worker==='function'){
+    let worker;
+    try{
+      worker=new Worker(new URL('./page-scan-worker.js',import.meta.url),{type:'module'});
+      return await new Promise((resolve,reject)=>{
+        const abort=()=>reject(signal.reason);
+        const timer=setTimeout(()=>reject(Error('Scan timeout')),30000);
+        const finish=fn=>value=>{
+          clearTimeout(timer);
+          signal?.removeEventListener('abort',stop);
+          fn(value);
+        };
+        const stop=finish(abort);
+        signal?.addEventListener('abort',stop,{once:true});
+        worker.onmessage=e=>finish(resolve)(e.data);
+        worker.onerror=e=>{e.preventDefault();finish(reject)(Error('Worker unavailable'))};
+        try{worker.postMessage({image,box})}catch(e){finish(reject)(e)}
+      });
+    }catch(error){
+      signal?.throwIfAborted();
+      if(error.message==='Scan timeout')throw error;
+    }finally{worker?.terminate()}
+  }
+  return scanBoth(image,box,trace);
+}
+
+async function pageMasks(pg,trace,makeCanvas=()=>document.createElement('canvas'),signal){
   const [x0,y0,x1,y1]=pg.view;
   const scale=1080/Math.max(x1-x0,y1-y0);
   const viewport=pg.getViewport({scale,rotation:0});
@@ -59,9 +87,13 @@ export async function scanPageRooms(pg,trace,makeCanvas=()=>document.createEleme
   try{
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     await pg.render({canvasContext:ctx,viewport}).promise;
-    return detectEnclosures(ctx.getImageData(0,0,canvas.width,canvas.height),
-      {x0,y0:y1-canvas.height/scale,x1:x0+canvas.width/scale,y1},trace,options);
+    return scanRaster(ctx.getImageData(0,0,canvas.width,canvas.height),
+      {x0,y0:y1-canvas.height/scale,x1:x0+canvas.width/scale,y1},trace,signal);
   }finally{canvas.width=canvas.height=1}
+}
+
+export async function scanPageRooms(pg,trace,makeCanvas){
+  return combineScans(await pageMasks(pg,trace,makeCanvas));
 }
 
 export function wireBoundaryPick(api){
@@ -78,20 +110,66 @@ export function wireBoundaryPick(api){
     '<span role="status" style="flex:1 1 200px;font-size:13px"></span>';
   el.planView.before(bar);
   const [pick,scanPage,prev,next,accept,note]=bar.children;
-  const setting=document.createElement('label');
-  setting.innerHTML='<input type="checkbox" id="restoreStrokes" checked> Recover thin walls';
-  const doorSetting=document.createElement('label');
-  doorSetting.innerHTML='<input type="checkbox" id="bridgeDoors"> Bridge wide doorways';
-  const doors=doorSetting.querySelector('input');
-  scanPage.after(setting,doorSetting);
-  const strokes=setting.querySelector('input');
+  let job=null;
+  function publish(detail){
+    window.dispatchEvent(new CustomEvent('ll-page-scan',{detail}));
+  }
+  function masks(){
+    const {page,drawingId,viewer}=plan;
+    if(job&&job.page===page&&job.drawingId===drawingId&&job.viewer===viewer)return job.promise;
+    job?.controller.abort();
+    const controller=new AbortController(),{signal}=controller;
+    const current=job={page,drawingId,viewer,controller};
+    current.promise=(async()=>{
+      const [trace,rec]=await Promise.all([loadTraceModule(),drawingBytesForTrace()]);
+      signal.throwIfAborted();
+      if(!rec?.bytes)throw Error('Missing PDF');
+      const doc=await pdfjs.getDocument({data:rec.bytes.slice(0),verbosity:0}).promise;
+      try{
+        const scans=await pageMasks(await doc.getPage(page),trace,undefined,signal);
+        signal.throwIfAborted();
+        return {trace,scans};
+      }finally{await doc.destroy()}
+    })().catch(err=>{if(current===job)job=null;throw err});
+    return current.promise;
+  }
+  function select(scans){
+    const existing=state.rooms.filter(r=>r.poly?.length && Number(r.polyPage||r.page||1)===plan.page &&
+      (!r.polyDrawing||r.polyDrawing===plan.drawingId));
+    const labels=plan.useScanLabels===false?[]:state.rooms.filter(r=>Number(r.page||1)===plan.page&&Number.isFinite(r.at?.x)&&
+      Number.isFinite(r.at?.y)&&!isFittingName(r.name)&&!r.dimensionHint);
+    const choices=combineScans(scans,labels,existing);
+    const matched=new Set(choices.map(r=>r.label));
+    return {choices,located:labels.length,missing:labels.filter(r=>!existing.includes(r)&&!matched.has(r)).length};
+  }
+  async function automatic(){
+    const pending=masks(),current=job;
+    publish({busy:true,page:plan.page});
+    try{
+      const {scans}=await pending;
+      if(job!==current)return;
+      const refresh=()=>{
+        if(job!==current||plan.page!==current.page||plan.drawingId!==current.drawingId)return;
+        if(state.ui.busy||state.ui.autoSetupBusy||state.ui.traceBusy){
+          current.timer=setTimeout(refresh,200);return;
+        }
+        const {choices,located,missing}=select(scans);
+        publish({page:plan.page,total:choices.length,located,missing,agreed:choices.filter(c=>c.agreement).length});
+      };
+      current.refresh=refresh;
+      refresh();
+    }catch{if(!job||job===current)publish(null)}
+  }
+  window.addEventListener('ll-save',()=>{
+    if(job?.refresh){clearTimeout(job.timer);job.timer=setTimeout(job.refresh,250)}
+  });
   let scanning=false,active=false,serial=0,proposal=null,start=null,cache=null;
   function cancel(message=''){
     serial++;scanning=false;active=false;start=null;
     if(proposal)plan.overlay?.clearPendingRing?.();
     proposal=null;accept.hidden=true;
     prev.hidden=next.hidden=true;
-    doorSetting.hidden=setting.hidden=scanPage.hidden=false;
+    scanPage.hidden=false;
     prev.onclick=next.onclick=null;
     pick.textContent='Pick room boundary';pick.setAttribute('aria-pressed','false');
     note.textContent=message;
@@ -103,7 +181,7 @@ export function wireBoundaryPick(api){
       note.textContent='Finish the current drawing or measurement first.';return;
     }
     planSetMode('select');active=true;
-    doorSetting.hidden=setting.hidden=scanPage.hidden=true;
+    scanPage.hidden=true;
     pick.textContent='Cancel pick';pick.setAttribute('aria-pressed','true');
     note.textContent='Tap inside a room, away from text and furniture. Check the scale first.';
   };
@@ -116,18 +194,9 @@ export function wireBoundaryPick(api){
     scanning=true;pick.textContent='Cancel search';
     note.textContent='Checking wall lines and door gaps…';
     try{
-      const [trace,rec]=await Promise.all([loadTraceModule(),drawingBytesForTrace()]);
+      const {trace,scans}=await masks();
       if(stale())return;
-      if(!rec?.bytes)throw Error('Missing PDF');
-      const doc=await pdfjs.getDocument({data:rec.bytes.slice(0),verbosity:0}).promise;
-      let regions;
-      try{regions=await scanPageRooms(await doc.getPage(page),trace,undefined,{restoreStrokes:strokes.checked,bridgeDoors:doors.checked})}
-      finally{await doc.destroy()}
-      if(stale())return;
-      const existing=state.rooms.filter(r=>r.poly?.length && Number(r.polyPage||r.page||1)===page &&
-        (!r.polyDrawing||r.polyDrawing===id));
-      const choices=regions.filter(r=>ringIsUsable(r.rings[0],denom)&&
-        !existing.some(o=>ringsOverlap([o.poly],r.rings)));
+      const {choices}=select(scans);
       if(!choices.length)return cancel('No new enclosures found. Try Pick room boundary or draw a room.');
       let index=0;
       function show(i){
@@ -135,11 +204,11 @@ export function wireBoundaryPick(api){
         index=(i+choices.length)%choices.length;
         const polygon=roundRing(choices[index].rings[0]);
         const areaM2=trace.pt2ToM2(trace.polygonAreaPt2(polygon),denom);
-        proposal={region:{polygon,areaM2},page,scan:true,stale};
+        proposal={region:{polygon,areaM2},page,scan:true,stale,label:choices[index].label};
         plan.overlay.setPendingRing(polygon,page);
         note.textContent='Outline '+(index+1)+' of '+choices.length+' · '+areaM2.toFixed(2)+' m² at 1:'+denom+'. Check edges and scale.'+
-          (doors.checked?' Doorway scan can merge rooms or divide open spaces. Review each outline.':
-          strokes.checked?' If furniture splits a room, cancel and scan with thin walls off.':'');
+          (choices[index].agreement?' Both scans agree.':' Check this proposed boundary carefully.')+
+          (choices[index].label?' Suggested room: '+choices[index].label.name:'');
       }
       prev.hidden=next.hidden=choices.length===1;
       prev.onclick=()=>show(index-1);
@@ -188,7 +257,7 @@ export function wireBoundaryPick(api){
   }
   accept.onclick=()=>{
     if(!proposal||proposal.stale()||shapeTools.pendingShape)return cancel('Drawing changed. Pick again.');
-    const {region,page,scan}=proposal;
+    const {region,page,scan,label}=proposal;
     cancel();planDrawShape(region.polygon,{page});
     if (!shapeTools.pendingShape || !el.planShapeAssignRoom)return;
     shapeTools.pendingShape.picked=true;
@@ -196,7 +265,7 @@ export function wireBoundaryPick(api){
     shapeTools.pendingShape.denom=planScaleDenom();
     const list=el.planShapeAssignRoom;
     list.prepend(new Option('Choose a room…','__pending__'));
-    const target=state.rooms.find(r=>r.id===state.ui.openId && !(Number(r.area)>0) && Number(r.page||page)===page);
+    const target=state.rooms.find(r=>r.id===(scan?label?.id:state.ui.openId) && !(Number(r.area)>0) && Number(r.page||page)===page);
     list.value=target&&Array.from(list.options).some(o=>o.value===target.id)?target.id:'__pending__';
     if(el.planShapeAssignClose)el.planShapeAssignClose.title='Discard boundary';
   };
@@ -217,5 +286,10 @@ export function wireBoundaryPick(api){
   }
   for(const type of ['pointerdown','pointerup','pointercancel','click','dblclick'])el.planView.addEventListener(type,intercept,true);
   document.addEventListener('keydown',e=>{if(active&&e.key==='Escape')cancel();});
-  return ()=>{cancel();cache=null;};
+  function reset(){
+    cancel();cache=null;
+    clearTimeout(job?.timer);job?.controller.abort();job=null;publish(null);
+  }
+  reset.automatic=automatic;
+  return reset;
 }

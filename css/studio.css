@@ -345,3 +345,5 @@
 #recent{padding:14px;margin:12px 0}
 #recentList .action{white-space:normal;overflow-wrap:anywhere;text-align:left;min-height:44px;height:auto;max-width:100%;margin:4px 4px 0 0}
 @media(max-width:600px){#recentList .action{width:100%}#candidate,#assumption{max-width:100%;min-height:44px;font-size:16px}}
+#guide.reviewing-outlines [data-do="review"]{display:none}
+#pageScan .line{margin-top:12px}

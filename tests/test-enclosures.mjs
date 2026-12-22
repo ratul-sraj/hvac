@@ -137,3 +137,20 @@ for(const gap of [95,135,195]){
   if(gap!==195)assert.ok(rooms.every(r=>Math.abs(r.areaPt2/69560-1)<.01));
 }
 console.log('PASS optional double-door closure and open spans');
+
+// Automatic review must not assign a merged outline, reuse an occupied
+// area or select two proposals for the same label.
+const {combineScans}=await import('../js/page-detection.js');
+function rectangle(x,width){
+  return {areaPt2:width*100,rings:[[{x,y:0},{x:x+width,y:0},{x:x+width,y:100},{x,y:100}]]};
+}
+const west=rectangle(0,95),east=rectangle(105,95),both=rectangle(0,200);
+const labels=[{at:{x:50,y:50}},{at:{x:150,y:50}}];
+assert.equal(combineScans([[both],[both]],labels).length,0);
+const split=combineScans([[west,east],[both]],labels);
+assert.deepEqual(split.map(r=>r.label),labels);
+assert.equal(combineScans([[both],[west,east]]).length,2);
+assert.equal(combineScans([[west],[west]],labels)[0].agreement,true);
+assert.equal(combineScans([[west],[east]],labels,[{poly:west.rings[0]}]).length,1);
+assert.equal(combineScans([[west],[rectangle(20,95)]],labels).length,1);
+console.log('PASS automatic boundary review, label conflicts and protected areas');

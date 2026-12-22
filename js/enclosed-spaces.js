@@ -134,10 +134,10 @@ function penMask(gray,w,h,gap){
   return walls;
 }
 
-export function detectEnclosures(image,box,trace,{restoreStrokes=true,bridgeDoors=false}={}){
+export function detectEnclosures(image,box,trace,{restoreStrokes=true,bridgeDoors=false,angle}={}){
   const {width:w,height:h,data}=image;
   if(w*h>6000000||Math.min(w,h)<80||data.length!==4*w*h)return [];
-  const angle=skewAngle(data,w,h);
+  angle??=skewAngle(data,w,h);
   const first=initialEnclosures(image,box,trace,angle,restoreStrokes,bridgeDoors);
   const area=(box.x1-box.x0)*(box.y1-box.y0);
   // Cap the contribution of large connected spaces so merged rooms
