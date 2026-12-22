@@ -1,6 +1,6 @@
 // Recover enclosed floor regions directly from a rendered page. Work in PDF
 // orientation (y up), independent of scale, room labels and printed areas.
-export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.15,faint=false,angle,recoverThin=false,restoreStrokes=false,bridgeDoors=false}={}){
+export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.15,faint=false,angle,recoverThin=false,restoreStrokes=false,bridgeDoors=false,penDoors=false}={}){
   const {width:w,height:h,data}=image;
   const size=w*h,short=Math.min(w,h);
   if(size>6000000||short<80||data.length!==4*size)return [];
@@ -15,6 +15,7 @@ export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.
     const gray=data[i+3]<128 ? 255 : data[i]*.299+data[i+1]*.587+data[i+2]*.114;
     paper[(h-y-1)*w+x]=faint ? Math.round(gray) : +(gray>threshold);
   }
+  if(penDoors)return traceRooms(penWalls(paper,w,h,short));
   const repairs=recoverThin ? [] : null;
   const walls=faint ? penMask(paper,w,h,short*bridge) : solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,bridgeDoors);
   const original=traceRooms();
@@ -28,15 +29,15 @@ export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.
   return repaired.length>original.length &&
     area(repaired)>area(original)+.02*(box.x1-box.x0)*(box.y1-box.y0) ? repaired : original;
 
-  function traceRooms(){
+  function traceRooms(mask=walls){
     const seen=new Uint8Array(size),rooms=[];
     const scale=w/(box.x1-box.x0);
     for(let i=0;i<size;i++){
-      if(seen[i]||walls[i])continue;
-      const region=trace.regionAt(walls,w,h,i%w,Math.floor(i/w),{seen});
+      if(seen[i]||mask[i])continue;
+      const region=trace.regionAt(mask,w,h,i%w,Math.floor(i/w),{seen});
       const {x0,x1,y0,y1}=region.bbox;
-      if(x0===0||y0===0||x1>=w-1||y1>=h-1||region.areaPx<size*(faint ? .004 : .003)||
-         region.areaPx>size*.62||Math.min(x1-x0,y1-y0)<short*(faint ? .03 : .035)||
+      if(x0===0||y0===0||x1>=w-1||y1>=h-1||region.areaPx<size*(faint ? .004 : .0022)||
+         region.areaPx>size*.62||Math.min(x1-x0,y1-y0)<short*.03||
          region.areaPx<.33*(x1-x0)*(y1-y0))continue;
       const rings=trace.outlineFromRegion(region,w,box,scale,{simplifyTolPt:1.4/scale});
       const ring=rings.sort((a,b)=>trace.polygonAreaPt2(b)-trace.polygonAreaPt2(a))[0];
@@ -138,11 +139,26 @@ export function detectEnclosures(image,box,trace,{restoreStrokes=true,bridgeDoor
   const {width:w,height:h,data}=image;
   if(w*h>6000000||Math.min(w,h)<80||data.length!==4*w*h)return [];
   angle??=skewAngle(data,w,h);
-  const first=initialEnclosures(image,box,trace,angle,restoreStrokes,bridgeDoors);
+  const fine=restoreStrokes&&bridgeDoors&&thinSheet(data,w,h);
+  let first=initialEnclosures(image,box,trace,angle,restoreStrokes,bridgeDoors&&!fine);
   const area=(box.x1-box.x0)*(box.y1-box.y0);
   // Cap the contribution of large connected spaces so merged rooms
   // cannot dominate the choice between two whole-page interpretations.
   const score=rooms=>rooms.reduce((sum,r)=>sum+Math.min(.04,r.areaPt2/area),0);
+  // Fine double-line CAD walls often disappear under erosion. Use
+  // perpendicular wall ends only on predominantly thin-ink sheets.
+  if(fine){
+    const recovered=enclosedSpaces(image,box,trace,{angle,threshold:220,penDoors:true}).filter(r=>{
+      const ring=r.rings[0];
+      const xs=ring.map(p=>p.x),ys=ring.map(p=>p.y);
+      const dx=Math.max(...xs)-Math.min(...xs),dy=Math.max(...ys)-Math.min(...ys);
+      return r.areaPt2>.003*area&&r.areaPt2<.19*area&&Math.min(dx,dy)>.22*Math.max(dx,dy)&&
+        r.areaPt2>.51*dx*dy&&ring.every(p=>p.x>box.x0+.02*(box.x1-box.x0)&&p.x<box.x1-.02*(box.x1-box.x0)&&
+          p.y>box.y0+.02*(box.y1-box.y0)&&p.y<box.y1-.02*(box.y1-box.y0));
+    });
+    if(recovered.length>=4&&score(recovered)>score(first)*1.2)return recovered;
+    first=initialEnclosures(image,box,trace,angle,restoreStrokes,true);
+  }
   if(score(first)>=.32)return first;
   const faint=enclosedSpaces(image,box,trace,{angle,faint:true,bridge:.055});
   // Require a dense group of simple regions. Furniture and text often
@@ -163,6 +179,8 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,b
   if(erosion)removeLabels(free,w,h,short*.038);
   const walls=new Uint8Array(size);
   if(erosion)for(let i=0;i<size;i++)walls[i]=1-free[i];
+
+  const weighted=restoreStrokes&&bridgeDoors&&recoverPartitions(paper,free,walls,w,h,short);
   // Only extend existing wall runs in their own direction. Always read
   // from the unbridged grid so a horizontal repair can't seed a vertical one.
   for(const vertical of [false,true]){
@@ -224,7 +242,7 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,b
       }
     }
   }
-  if(restoreStrokes)restoreRuns(paper,free,walls,w,h,short);
+  if(restoreStrokes&&!weighted)restoreRuns(paper,free,walls,w,h,short);
   return walls;
 }
 
@@ -273,4 +291,122 @@ function removeLabels(free,w,h,minSpan){
     if(Math.max(x1-x0,y1-y0)<minSpan)for(let p=0;p<count;p++)free[queue[p]]=1;
   }
   for(let i=0;i<free.length;i++)if(free[i]===2)free[i]=0;
+}
+
+// Estimate the predominant printed wall weight from orthogonal cross sections.
+// Thin fixtures and text have already been removed from the structural mask.
+function recoverPartitions(paper,free,walls,w,h,short){
+  const histogram=new Uint32Array(Math.ceil(short*.035)+1);
+  for(const vertical of [false,true]){
+    const n=vertical?w:h,span=vertical?h:w,stride=vertical?w:1;
+    for(let line=0;line<n;line+=2){
+      const off=vertical?line:line*w;
+      for(let i=0;i<span;){
+        if(free[off+i*stride]){i++;continue}
+        let j=i+1;
+        while(j<span&&!free[off+j*stride])j++;
+        if(j-i<histogram.length)histogram[j-i]++;
+        i=j;
+      }
+    }
+  }
+  let weight=0;
+  for(let k=3;k<histogram.length;k++)if(histogram[k]>histogram[weight])weight=k;
+  if(!weight||histogram[weight]<short*.35)return false;
+  const radius=Math.floor(weight/2);
+  // Reconstruct a thin door or glazing stroke only beside existing masonry.
+  for(const vertical of [false,true]){
+    const n=vertical?w:h,span=vertical?h:w,stride=vertical?w:1,normal=vertical?1:w;
+    for(let line=0;line<n;line++){
+      const off=line*normal;
+      for(let i=0;i<span;){
+        if(paper[off+i*stride]){i++;continue}
+        let j=i+1;
+        while(j<span&&!paper[off+j*stride])j++;
+        if(j-i>short*.05){
+          let thin=0;
+          for(let k=i;k<j;k++)if(free[off+k*stride])thin++;
+          if(thin>short*.035){
+            const a=Math.max(0,i-weight),b=Math.min(span,j+weight);
+            const lo=Math.max(0,line-radius),hi=Math.min(n-1,line+radius);
+            let supported=false;
+            for(let r=lo;r<=hi&&!supported;r++){
+              for(let k=Math.max(0,a-weight);k<Math.min(span,b+weight);k++){
+                if(!free[r*normal+k*stride]){supported=true;break}
+              }
+            }
+            // A long thin run with a perpendicular return at each end
+            // on the same side is more likely a cabinet or desk.
+            function returnsAt(pos,dir){
+              const extent=Math.max(4,weight);
+              for(let u=Math.max(0,pos-2);u<=Math.min(span-1,pos+2);u++){
+                let r=line;
+                while(r>=0&&r<n&&Math.abs(r-line)<extent&&!paper[r*normal+u*stride])r+=dir;
+                if(Math.abs(r-line)>=extent)return true;
+              }
+              return false;
+            }
+            const fixture=[-1,1].some(side=>returnsAt(i,side)&&returnsAt(j-1,side));
+            if(!fixture&&(supported||thin>short*.09))for(let r=lo;r<=hi;r++)
+              for(let k=a;k<b;k++)walls[r*normal+k*stride]=1;
+          }
+        }
+        i=j;
+      }
+    }
+  }
+  for(let q=0;q<w*h;q++)free[q]=1-walls[q];
+  return true;
+}
+
+function thinSheet(data,w,h){
+  let ink=0,core=0;
+  const dark=i=>data[i+3]>=128&&data[i]+data[i+1]+data[i+2]<600;
+  for(let y=2;y<h-2;y+=2)for(let x=2;x<w-2;x+=2){
+    const i=(y*w+x)*4;
+    if(!dark(i))continue;
+    ink++;
+    if(dark(i-8)&&dark(i+8)&&dark(i-w*8)&&dark(i+w*8))core++;
+  }
+  return ink>w*h*.001&&core<ink*.18;
+}
+
+function penWalls(paper,w,h,short){
+  const walls=new Uint8Array(w*h);
+  for(const vertical of [false,true]){
+    const n=vertical?w:h,span=vertical?h:w,stride=vertical?w:1,normal=vertical?1:w;
+    for(let line=0;line<n;line++){
+      let last=-span;
+      const off=line*normal;
+      for(let i=0;i<span;){
+        if(paper[off+i*stride]){i++;continue}
+        let j=i+1;
+        while(j<span&&!paper[off+j*stride])j++;
+        if(j-i>=short*.026){
+          const a=Math.max(0,i-last<short*.018?last:i-4),b=Math.min(span,j+4);
+          for(let k=a;k<b;k++)walls[off+k*stride]=1;
+          last=j;
+        }
+        i=j;
+      }
+    }
+  }
+  const raw=walls.slice();
+  for(const vertical of [false,true]){
+    const n=vertical?w:h,span=vertical?h:w,stride=vertical?w:1,normal=vertical?1:w;
+    for(let line=0;line<n;line++){
+      let end=-1,length=0;
+      const off=line*normal;
+      for(let i=0;i<span;){
+        if(!raw[off+i*stride]){i++;continue}
+        let j=i+1;
+        while(j<span&&raw[off+j*stride])j++;
+        if(end>=0&&i-end<short*.065&&Math.max(j-i,length)>short*.046){
+          for(let k=end;k<i;k++)walls[off+k*stride]=1;
+        }
+        end=j;length=j-i;i=j;
+      }
+    }
+  }
+  return walls;
 }

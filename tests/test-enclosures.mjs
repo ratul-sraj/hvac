@@ -154,3 +154,25 @@ assert.equal(combineScans([[west],[west]],labels)[0].agreement,true);
 assert.equal(combineScans([[west],[east]],labels,[{poly:west.rings[0]}]).length,1);
 assert.equal(combineScans([[west],[rectangle(20,95)]],labels).length,1);
 console.log('PASS automatic boundary review, label conflicts and protected areas');
+
+// A credible area can break ties between two outlines. Pending suggestions
+// cannot supply their own corroboration, and no measurement is overwritten.
+const measured=Object.freeze({at:{x:50,y:50},area:95});
+const toM2=points=>points/100;
+const preferred=combineScans([[west],[both]],[measured],[],toM2);
+assert.equal(preferred.length,1);
+assert.equal(preferred[0].areaPt2,west.areaPt2);
+assert.equal(preferred[0].areaConflict,false);
+assert.equal(combineScans([[],[both]],[measured],[],toM2)[0].areaConflict,true);
+assert.equal(combineScans([[],[both]],[{...measured,pendingMeasurement:true}],[],toM2)[0].areaConflict,false);
+
+// A fine rectangle within a thick shell is furniture, not a fifth room.
+image.data.fill(255);
+for(let y=55;y<445;y++)for(let x=55;x<445;x++){
+  if(x<62||x>=438||y<62||y>=438||Math.abs(x-250)<=3||Math.abs(y-250)<=3||
+    (x>=105&&x<=185&&y>=105&&y<=180&&(x===105||x===185||y===105||y===180))){
+    image.data.fill(0,4*(y*w+x),4*(y*w+x)+3);
+  }
+}
+assert.equal(detectEnclosures(image,box,trace,{bridgeDoors:true}).length,4);
+console.log('PASS area corroboration, conflict warnings and furniture rejection');

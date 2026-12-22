@@ -26,7 +26,7 @@ function agrees(a,b){
   return union>0&&both>=.9*union;
 }
 
-export function combineScans(scans,labels=[],existing=[]){
+export function combineScans(scans,labels=[],existing=[],areaToM2=null){
   const usable=scans.map(group=>group.flatMap(region=>{
     if(!ringIsUsable(region.rings[0])||existing.some(r=>ringsOverlap([r.poly],region.rings)))return [];
     const hits=labels.filter(r=>pointInRegion(r.at.x,r.at.y,region.rings)==='in');
@@ -36,9 +36,16 @@ export function combineScans(scans,labels=[],existing=[]){
   const candidates=[];
   for(const mode of [1,0])for(const region of usable[mode]){
     const agreement=usable[1-mode].some(b=>b.label===region.label&&agrees(region,b));
-    // Prefer a uniquely located label, then independent agreement.
+    // Compare in metres at the selected scale. An existing measurement is
+    // evidence for ranking only. Never replace it or invent a scale here.
+    const label=region.label;
+    const compare=areaToM2&&Number(label?.area)>0&&!label.pendingMeasurement&&!label.areaUnknown;
+    const error=compare?Math.abs(areaToM2(region.areaPt2)/label.area-1):null;
+    const corroborated=error!==null&&error<=.10;
+    // Prefer a uniquely located label, then area and scan agreement.
     // Doorway recovery wins ties on unlabelled plans.
-    candidates.push({...region,agreement,priority:4*Number(!!region.label)+2*Number(agreement)+mode});
+    candidates.push({...region,agreement,areaConflict:error!==null&&error>.10,
+      priority:8*Number(!!label)+4*Number(corroborated)+2*Number(agreement)+mode});
   }
   const accepted=[];
   for(const r of candidates.sort((a,b)=>b.priority-a.priority)){

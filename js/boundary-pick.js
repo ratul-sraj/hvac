@@ -133,12 +133,12 @@ export function wireBoundaryPick(api){
     })().catch(err=>{if(current===job)job=null;throw err});
     return current.promise;
   }
-  function select(scans){
+  function select(scans,trace){
     const existing=state.rooms.filter(r=>r.poly?.length && Number(r.polyPage||r.page||1)===plan.page &&
       (!r.polyDrawing||r.polyDrawing===plan.drawingId));
     const labels=plan.useScanLabels===false?[]:state.rooms.filter(r=>Number(r.page||1)===plan.page&&Number.isFinite(r.at?.x)&&
       Number.isFinite(r.at?.y)&&!isFittingName(r.name)&&!r.dimensionHint);
-    const choices=combineScans(scans,labels,existing);
+    const choices=combineScans(scans,labels,existing,area=>trace.pt2ToM2(area,planScaleDenom()));
     const matched=new Set(choices.map(r=>r.label));
     return {choices,located:labels.length,missing:labels.filter(r=>!existing.includes(r)&&!matched.has(r)).length};
   }
@@ -146,14 +146,14 @@ export function wireBoundaryPick(api){
     const pending=masks(),current=job;
     publish({busy:true,page:plan.page});
     try{
-      const {scans}=await pending;
+      const {scans,trace}=await pending;
       if(job!==current)return;
       const refresh=()=>{
         if(job!==current||plan.page!==current.page||plan.drawingId!==current.drawingId)return;
         if(state.ui.busy||state.ui.autoSetupBusy||state.ui.traceBusy){
           current.timer=setTimeout(refresh,200);return;
         }
-        const {choices,located,missing}=select(scans);
+        const {choices,located,missing}=select(scans,trace);
         publish({page:plan.page,total:choices.length,located,missing,agreed:choices.filter(c=>c.agreement).length});
       };
       current.refresh=refresh;
@@ -196,7 +196,7 @@ export function wireBoundaryPick(api){
     try{
       const {trace,scans}=await masks();
       if(stale())return;
-      const {choices}=select(scans);
+      const {choices}=select(scans,trace);
       if(!choices.length)return cancel('No new enclosures found. Try Pick room boundary or draw a room.');
       let index=0;
       function show(i){
@@ -208,7 +208,8 @@ export function wireBoundaryPick(api){
         plan.overlay.setPendingRing(polygon,page);
         note.textContent='Outline '+(index+1)+' of '+choices.length+' · '+areaM2.toFixed(2)+' m² at 1:'+denom+'. Check edges and scale.'+
           (choices[index].agreement?' Both scans agree.':' Check this proposed boundary carefully.')+
-          (choices[index].label?' Suggested room: '+choices[index].label.name:'');
+          (choices[index].label?' Suggested room: '+choices[index].label.name:'')+
+          (choices[index].areaConflict?' Area differs by over 10% from the saved room. Check the scale and walls.':'');
       }
       prev.hidden=next.hidden=choices.length===1;
       prev.onclick=()=>show(index-1);
