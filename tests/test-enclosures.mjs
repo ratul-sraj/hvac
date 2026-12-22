@@ -106,3 +106,18 @@ for(let y of [142,330])for(let x of [113,143,173,203,295,325,355,385]){
 assert.equal(detectEnclosures(image,box,trace).length,4);
 
 console.log('PASS blank, tilted, upright, faint and transparent pages, labels, thin walls, doors, fragments and protected boundaries');
+
+// Hairline glass partitions disappear during erosion. A disconnected
+// furniture outline should stay out of the set of room proposals.
+image.data.fill(255);
+for(let y=50;y<450;y++)for(let x=50;x<450;x++){
+  if(x<57||x>=443||y<57||y>=443||x===250||y===250||
+    (x>=100&&x<=185&&y>=100&&y<=185&&(x===100||x===185||y===100||y===185))){
+    image.data.fill(0,4*(y*w+x),4*(y*w+x)+3);
+  }
+}
+const restored=detectEnclosures(image,box,trace);
+assert.equal(restored.length,4);
+assert.ok(restored.every(r=>Math.abs(r.areaPt2/193**2-1)<.03));
+assert.ok(detectEnclosures(image,box,trace,{restoreStrokes:false}).length<4);
+console.log('PASS mixed wall weights and disconnected furniture');

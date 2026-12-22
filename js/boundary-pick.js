@@ -49,7 +49,7 @@ export function boundaryAt(trace,segments,box,point,denom){
 
 // Render at bounded resolution in unrotated page coordinates. No pixels
 // leave the browser. The proposals are never committed by the detector.
-export async function scanPageRooms(pg,trace,makeCanvas=()=>document.createElement('canvas')){
+export async function scanPageRooms(pg,trace,makeCanvas=()=>document.createElement('canvas'),options){
   const [x0,y0,x1,y1]=pg.view;
   const scale=1080/Math.max(x1-x0,y1-y0);
   const viewport=pg.getViewport({scale,rotation:0});
@@ -60,7 +60,7 @@ export async function scanPageRooms(pg,trace,makeCanvas=()=>document.createEleme
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     await pg.render({canvasContext:ctx,viewport}).promise;
     return detectEnclosures(ctx.getImageData(0,0,canvas.width,canvas.height),
-      {x0,y0:y1-canvas.height/scale,x1:x0+canvas.width/scale,y1},trace);
+      {x0,y0:y1-canvas.height/scale,x1:x0+canvas.width/scale,y1},trace,options);
   }finally{canvas.width=canvas.height=1}
 }
 
@@ -78,13 +78,17 @@ export function wireBoundaryPick(api){
     '<span role="status" style="flex:1 1 200px;font-size:13px"></span>';
   el.planView.before(bar);
   const [pick,scanPage,prev,next,accept,note]=bar.children;
+  const setting=document.createElement('label');
+  setting.innerHTML='<input type="checkbox" id="restoreStrokes" checked> Recover thin walls';
+  scanPage.after(setting);
+  const strokes=setting.querySelector('input');
   let scanning=false,active=false,serial=0,proposal=null,start=null,cache=null;
   function cancel(message=''){
     serial++;scanning=false;active=false;start=null;
     if(proposal)plan.overlay?.clearPendingRing?.();
     proposal=null;accept.hidden=true;
     prev.hidden=next.hidden=true;
-    scanPage.hidden=false;
+    setting.hidden=scanPage.hidden=false;
     prev.onclick=next.onclick=null;
     pick.textContent='Pick room boundary';pick.setAttribute('aria-pressed','false');
     note.textContent=message;
@@ -96,7 +100,7 @@ export function wireBoundaryPick(api){
       note.textContent='Finish the current drawing or measurement first.';return;
     }
     planSetMode('select');active=true;
-    scanPage.hidden=true;
+    setting.hidden=scanPage.hidden=true;
     pick.textContent='Cancel pick';pick.setAttribute('aria-pressed','true');
     note.textContent='Tap inside a room, away from text and furniture. Check the scale first.';
   };
@@ -114,7 +118,7 @@ export function wireBoundaryPick(api){
       if(!rec?.bytes)throw Error('Missing PDF');
       const doc=await pdfjs.getDocument({data:rec.bytes.slice(0),verbosity:0}).promise;
       let regions;
-      try{regions=await scanPageRooms(await doc.getPage(page),trace)}
+      try{regions=await scanPageRooms(await doc.getPage(page),trace,undefined,{restoreStrokes:strokes.checked})}
       finally{await doc.destroy()}
       if(stale())return;
       const existing=state.rooms.filter(r=>r.poly?.length && Number(r.polyPage||r.page||1)===page &&
@@ -130,7 +134,8 @@ export function wireBoundaryPick(api){
         const areaM2=trace.pt2ToM2(trace.polygonAreaPt2(polygon),denom);
         proposal={region:{polygon,areaM2},page,scan:true,stale};
         plan.overlay.setPendingRing(polygon,page);
-        note.textContent='Outline '+(index+1)+' of '+choices.length+' · '+areaM2.toFixed(2)+' m² at 1:'+denom+'. Check the edges and scale before assigning.';
+        note.textContent='Outline '+(index+1)+' of '+choices.length+' · '+areaM2.toFixed(2)+' m² at 1:'+denom+'. Check edges and scale.'+
+          (strokes.checked?' If furniture splits a room, cancel and scan with thin walls off.':'');
       }
       prev.hidden=next.hidden=choices.length===1;
       prev.onclick=()=>show(index-1);

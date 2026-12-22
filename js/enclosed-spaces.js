@@ -1,6 +1,6 @@
 // Recover enclosed floor regions directly from a rendered page. Work in PDF
 // orientation (y up), independent of scale, room labels and printed areas.
-export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.15,faint=false,angle,recoverThin=false}={}){
+export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.15,faint=false,angle,recoverThin=false,restoreStrokes=false}={}){
   const {width:w,height:h,data}=image;
   const size=w*h,short=Math.min(w,h);
   if(size>6000000||short<80||data.length!==4*size)return [];
@@ -16,7 +16,7 @@ export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.
     paper[(h-y-1)*w+x]=faint ? Math.round(gray) : +(gray>threshold);
   }
   const repairs=recoverThin ? [] : null;
-  const walls=faint ? penMask(paper,w,h,short*bridge) : solidMask(paper,w,h,short,bridge,erosion,trace,repairs);
+  const walls=faint ? penMask(paper,w,h,short*bridge) : solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes);
   const original=traceRooms();
   // Preserve the thin-pen fallback on sparse pages.
   if(!repairs?.length || original.length<4)return original;
@@ -99,9 +99,9 @@ export function skewAngle(data,w,h){
   return max>base*1.08?best:0;
 }
 
-function initialEnclosures(image,box,trace,angle){
+function initialEnclosures(image,box,trace,angle,restoreStrokes){
   const short=Math.min(image.width,image.height);
-  const solid=enclosedSpaces(image,box,trace,{angle,recoverThin:true,erosion:Math.max(1,Math.round(short/1080))});
+  const solid=enclosedSpaces(image,box,trace,{angle,restoreStrokes,recoverThin:true,erosion:Math.max(1,Math.round(short/1080))});
   if(solid.length>=4 || solid.reduce((sum,r)=>sum+r.areaPt2,0)>.44*(box.x1-box.x0)*(box.y1-box.y0))return solid;
   // Thin pen drawings often lose the entire wall network during erosion.
   const pen=enclosedSpaces(image,box,trace,{angle,threshold:185,erosion:0,bridge:.075});
@@ -134,11 +134,11 @@ function penMask(gray,w,h,gap){
   return walls;
 }
 
-export function detectEnclosures(image,box,trace){
+export function detectEnclosures(image,box,trace,{restoreStrokes=true}={}){
   const {width:w,height:h,data}=image;
   if(w*h>6000000||Math.min(w,h)<80||data.length!==4*w*h)return [];
   const angle=skewAngle(data,w,h);
-  const first=initialEnclosures(image,box,trace,angle);
+  const first=initialEnclosures(image,box,trace,angle,restoreStrokes);
   const area=(box.x1-box.x0)*(box.y1-box.y0);
   // Cap the contribution of large connected spaces so merged rooms
   // cannot dominate the choice between two whole-page interpretations.
@@ -157,7 +157,7 @@ export function detectEnclosures(image,box,trace){
 }
 
 
-function solidMask(paper,w,h,short,bridge,erosion,trace,repairs){
+function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes){
   const size=w*h;
   const free=trace.morphClose(paper,w,h,erosion);
   if(erosion)removeLabels(free,w,h,short*.038);
@@ -193,7 +193,33 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs){
       }
     }
   }
+  if(restoreStrokes)restoreRuns(paper,free,walls,w,h,short);
   return walls;
+}
+
+function restoreRuns(paper,free,walls,w,h,short){
+  // Recover continuous strokes that touch surviving wall ink. A small
+  // raster tolerance reconnects endpoints. Never seed from repaired pixels.
+  for(const vertical of [false,true]){
+    const n=vertical?w:h,span=vertical?h:w,stride=vertical?w:1;
+    for(let line=0;line<n;line++){
+      const offset=vertical?line:line*w;
+      for(let start=0;start<span;){
+        if(paper[offset+start*stride]){start++;continue}
+        let j=start+1;
+        while(j<span&&!paper[offset+j*stride])j++;
+        if(j-start>=short*.065){
+          const a=Math.max(0,start-5),b=Math.min(span,j+5);
+          let supported=false;
+          for(let k=a;k<b;k++){
+            if(!free[offset+k*stride]){supported=true;break}
+          }
+          if(supported)for(let k=a;k<b;k++)walls[offset+k*stride]=1;
+        }
+        start=j;
+      }
+    }
+  }
 }
 
 // Remove isolated ink components before attempting to close doors.
