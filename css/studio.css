@@ -41,8 +41,9 @@
 #heading{margin-bottom:22px}
 .overline{margin-bottom:6px}
 #studio main.wrap{padding:0;margin:0;max-width:none}
+#studio{--panel-pad:clamp(14px, 3vw, 20px);--panel-gap:clamp(14px, 2vw, 18px)}
 #studio .paper,#studio .card,#metrics{background:var(--paper);border:1px solid var(--line);border-radius:15px;box-shadow:0 3px 7px #11294004;min-width:0}
-#studio .card{padding:22px;margin:0 0 18px}
+#studio .card{padding:var(--panel-pad);margin:0 0 var(--panel-gap)}
 #studio .card p{margin:10px 0}
 #welcome{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;overflow:hidden}
 #studio .intro{padding:clamp(28px,4vw,68px);align-self:center}
@@ -72,7 +73,7 @@
 #metrics b span{font-size:14px;color:var(--muted);font-weight:500;letter-spacing:0}
 .board{display:grid;grid-template-columns:minmax(0,1fr) minmax(278px,29%);gap:18px}
 .board>div{min-width:0}
-#studio .board article,.jump,.prompt{padding:20px;margin-bottom:18px}
+#studio .board article,#studio .jump,#studio .prompt{padding:var(--panel-pad);margin-bottom:var(--panel-gap)}
 .gridpaper{margin:14px 0;border-radius:10px;padding:12px}
 .mapkey{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
 .ramp{display:inline-block;background:linear-gradient(to right,#daf3ee,#128f87);width:90px;height:8px;border-radius:6px;margin-left:auto}
@@ -133,7 +134,6 @@
 #studio #saveFlag{font-size:10px;margin-left:3px;white-space:normal}
 #studio #projectTitle{font-size:13px}
 #studio h1{font-size:24px}
-#studio .board article,#studio .card{padding:14px}
 #studio .roomline{grid-template-columns:1.4fr .8fr .8fr 1fr;font-size:12px;padding:10px 3px}
 #studio .roomline small{font-size:11px}
 #studio #metrics>div{padding:0 9px}
@@ -234,7 +234,6 @@
 #studio .table-wrap,#studio .table-scroll{max-width:100%;overflow:auto;overscroll-behavior-inline:contain}
 #studio #extra .line>label{min-width:0;max-width:100%}
 #studio #extra .line>label input{display:block;max-width:100%;margin-top:4px}
-#studio #extra .prompt{margin-bottom:16px}
 #studio #extra .data-table td{white-space:nowrap}
 #studio .jump .sheet-map{flex-basis:auto}
 
@@ -337,13 +336,38 @@
   #studio #saveFlag{grid-area:2 / 2;align-self:start;margin:0;font-size:11px;line-height:1.25}
 }
 
-#guide{padding:14px;margin-bottom:12px}
+#guide{padding:var(--panel-pad);margin-bottom:var(--panel-gap)}
+#guide > p{margin:12px 0}
 #guide ol{display:flex;list-style:none;gap:5px;margin:0;padding:0}
 #guide li{flex:1;border-top:3px solid var(--line);padding-top:5px;color:var(--muted);font-size:clamp(11px,2vw,14px)}
 #guide [aria-current]{border-color:var(--accent);color:var(--accent);font-weight:bold}
 #example a{display:block;padding:10px;color:var(--accent)}
-#recent{padding:14px;margin:12px 0}
+#recent{padding:var(--panel-pad);margin:var(--panel-gap) 0}
 #recentList .action{white-space:normal;overflow-wrap:anywhere;text-align:left;min-height:44px;height:auto;max-width:100%;margin:4px 4px 0 0}
 @media(max-width:600px){#recentList .action{width:100%}#candidate,#assumption{max-width:100%;min-height:44px;font-size:16px}}
 #guide.reviewing-outlines [data-do="review"]{display:none}
 #pageScan .line{margin-top:12px}
+
+@media screen {
+  #overviewPane > .paper, #demoNotice {
+    padding: var(--panel-pad);
+    margin-bottom: var(--panel-gap);
+    line-height: 1.55;
+  }
+  #overviewPane > .paper > :is(h2, p) { margin: 0; }
+  #overviewPane > .paper > label { display: block; margin-top: 10px; }
+  #overviewPane > .paper > p { margin-top: 10px; color: var(--muted); }
+  #studio #unitsField { padding: 8px 12px 12px; }
+  #recentList:not(:empty) { margin-top: 10px; }
+  #studio .prompt > p:last-child { margin-bottom: 0; }
+  #grossFloorArea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 32rem;
+    margin-top: 6px;
+    min-height: 44px;
+    padding: 9px 12px;
+    font-size: 16px;
+  }
+}
