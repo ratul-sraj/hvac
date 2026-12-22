@@ -80,7 +80,10 @@ export function wireBoundaryPick(api){
   const [pick,scanPage,prev,next,accept,note]=bar.children;
   const setting=document.createElement('label');
   setting.innerHTML='<input type="checkbox" id="restoreStrokes" checked> Recover thin walls';
-  scanPage.after(setting);
+  const doorSetting=document.createElement('label');
+  doorSetting.innerHTML='<input type="checkbox" id="bridgeDoors"> Bridge wide doorways';
+  const doors=doorSetting.querySelector('input');
+  scanPage.after(setting,doorSetting);
   const strokes=setting.querySelector('input');
   let scanning=false,active=false,serial=0,proposal=null,start=null,cache=null;
   function cancel(message=''){
@@ -88,7 +91,7 @@ export function wireBoundaryPick(api){
     if(proposal)plan.overlay?.clearPendingRing?.();
     proposal=null;accept.hidden=true;
     prev.hidden=next.hidden=true;
-    setting.hidden=scanPage.hidden=false;
+    doorSetting.hidden=setting.hidden=scanPage.hidden=false;
     prev.onclick=next.onclick=null;
     pick.textContent='Pick room boundary';pick.setAttribute('aria-pressed','false');
     note.textContent=message;
@@ -100,7 +103,7 @@ export function wireBoundaryPick(api){
       note.textContent='Finish the current drawing or measurement first.';return;
     }
     planSetMode('select');active=true;
-    setting.hidden=scanPage.hidden=true;
+    doorSetting.hidden=setting.hidden=scanPage.hidden=true;
     pick.textContent='Cancel pick';pick.setAttribute('aria-pressed','true');
     note.textContent='Tap inside a room, away from text and furniture. Check the scale first.';
   };
@@ -118,7 +121,7 @@ export function wireBoundaryPick(api){
       if(!rec?.bytes)throw Error('Missing PDF');
       const doc=await pdfjs.getDocument({data:rec.bytes.slice(0),verbosity:0}).promise;
       let regions;
-      try{regions=await scanPageRooms(await doc.getPage(page),trace,undefined,{restoreStrokes:strokes.checked})}
+      try{regions=await scanPageRooms(await doc.getPage(page),trace,undefined,{restoreStrokes:strokes.checked,bridgeDoors:doors.checked})}
       finally{await doc.destroy()}
       if(stale())return;
       const existing=state.rooms.filter(r=>r.poly?.length && Number(r.polyPage||r.page||1)===page &&
@@ -135,7 +138,8 @@ export function wireBoundaryPick(api){
         proposal={region:{polygon,areaM2},page,scan:true,stale};
         plan.overlay.setPendingRing(polygon,page);
         note.textContent='Outline '+(index+1)+' of '+choices.length+' · '+areaM2.toFixed(2)+' m² at 1:'+denom+'. Check edges and scale.'+
-          (strokes.checked?' If furniture splits a room, cancel and scan with thin walls off.':'');
+          (doors.checked?' Doorway scan can merge rooms or divide open spaces. Review each outline.':
+          strokes.checked?' If furniture splits a room, cancel and scan with thin walls off.':'');
       }
       prev.hidden=next.hidden=choices.length===1;
       prev.onclick=()=>show(index-1);

@@ -121,3 +121,19 @@ assert.equal(restored.length,4);
 assert.ok(restored.every(r=>Math.abs(r.areaPt2/193**2-1)<.03));
 assert.ok(detectEnclosures(image,box,trace,{restoreStrokes:false}).length<4);
 console.log('PASS mixed wall weights and disconnected furniture');
+
+// Aligned wall tips framing a double door. The classic mode leaves the
+// opening intact, and even doorway mode must leave a broad open span alone.
+for(const gap of [95,135,195]){
+  image.data.fill(255);
+  for(let y=55;y<445;y++)for(let x=55;x<445;x++){
+    if(x<62||x>=438||y<62||y>=438||(Math.abs(x-250)<=3&&Math.abs(y-250)>=gap/2)){
+      image.data.fill(0,4*(y*w+x),4*(y*w+x)+3);
+    }
+  }
+  assert.equal(detectEnclosures(image,box,trace).length,1);
+  const rooms=detectEnclosures(image,box,trace,{bridgeDoors:true});
+  assert.equal(rooms.length,gap===195?1:2);
+  if(gap!==195)assert.ok(rooms.every(r=>Math.abs(r.areaPt2/69560-1)<.01));
+}
+console.log('PASS optional double-door closure and open spans');

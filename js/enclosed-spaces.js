@@ -1,6 +1,6 @@
 // Recover enclosed floor regions directly from a rendered page. Work in PDF
 // orientation (y up), independent of scale, room labels and printed areas.
-export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.15,faint=false,angle,recoverThin=false,restoreStrokes=false}={}){
+export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.15,faint=false,angle,recoverThin=false,restoreStrokes=false,bridgeDoors=false}={}){
   const {width:w,height:h,data}=image;
   const size=w*h,short=Math.min(w,h);
   if(size>6000000||short<80||data.length!==4*size)return [];
@@ -16,7 +16,7 @@ export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.
     paper[(h-y-1)*w+x]=faint ? Math.round(gray) : +(gray>threshold);
   }
   const repairs=recoverThin ? [] : null;
-  const walls=faint ? penMask(paper,w,h,short*bridge) : solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes);
+  const walls=faint ? penMask(paper,w,h,short*bridge) : solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,bridgeDoors);
   const original=traceRooms();
   // Preserve the thin-pen fallback on sparse pages.
   if(!repairs?.length || original.length<4)return original;
@@ -99,9 +99,9 @@ export function skewAngle(data,w,h){
   return max>base*1.08?best:0;
 }
 
-function initialEnclosures(image,box,trace,angle,restoreStrokes){
+function initialEnclosures(image,box,trace,angle,restoreStrokes,bridgeDoors){
   const short=Math.min(image.width,image.height);
-  const solid=enclosedSpaces(image,box,trace,{angle,restoreStrokes,recoverThin:true,erosion:Math.max(1,Math.round(short/1080))});
+  const solid=enclosedSpaces(image,box,trace,{angle,restoreStrokes,bridgeDoors,recoverThin:true,erosion:Math.max(1,Math.round(short/1080))});
   if(solid.length>=4 || solid.reduce((sum,r)=>sum+r.areaPt2,0)>.44*(box.x1-box.x0)*(box.y1-box.y0))return solid;
   // Thin pen drawings often lose the entire wall network during erosion.
   const pen=enclosedSpaces(image,box,trace,{angle,threshold:185,erosion:0,bridge:.075});
@@ -134,11 +134,11 @@ function penMask(gray,w,h,gap){
   return walls;
 }
 
-export function detectEnclosures(image,box,trace,{restoreStrokes=true}={}){
+export function detectEnclosures(image,box,trace,{restoreStrokes=true,bridgeDoors=false}={}){
   const {width:w,height:h,data}=image;
   if(w*h>6000000||Math.min(w,h)<80||data.length!==4*w*h)return [];
   const angle=skewAngle(data,w,h);
-  const first=initialEnclosures(image,box,trace,angle,restoreStrokes);
+  const first=initialEnclosures(image,box,trace,angle,restoreStrokes,bridgeDoors);
   const area=(box.x1-box.x0)*(box.y1-box.y0);
   // Cap the contribution of large connected spaces so merged rooms
   // cannot dominate the choice between two whole-page interpretations.
@@ -157,7 +157,7 @@ export function detectEnclosures(image,box,trace,{restoreStrokes=true}={}){
 }
 
 
-function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes){
+function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,bridgeDoors){
   const size=w*h;
   const free=trace.morphClose(paper,w,h,erosion);
   if(erosion)removeLabels(free,w,h,short*.038);
@@ -167,6 +167,24 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes){
   // from the unbridged grid so a horizontal repair can't seed a vertical one.
   for(const vertical of [false,true]){
     const n=vertical?w:h,span=vertical?h:w,stride=vertical?w:1;
+    const normal=vertical?1:w;
+    // A wall end has free space on both flanks. Check the original mask
+    // in wall-local coordinates so inferred edges cannot create new ends.
+    function isTip(line,pos,direction){
+      const back=pos-2*direction;
+      if(back<0||back>=span)return false;
+      const clearance=Math.max(2,Math.round(short*.007));
+      for(let k=1;k<=clearance;k++){
+        const next=pos+direction*k;
+        if(next<0||next>=span||!free[line*normal+next*stride])return false;
+      }
+      for(const side of [-1,1]){
+        let edge=line;
+        while(edge>=0&&edge<n&&Math.abs(edge-line)<short*.045&&!free[edge*normal+pos*stride])edge+=side;
+        if(edge<0||edge>=n||!free[edge*normal+pos*stride]||!free[edge*normal+back*stride])return false;
+      }
+      return true;
+    }
     for(let line=0;line<n;line++){
       const offset=vertical?line:line*w;
       let end=-1,jamb=-1;
@@ -184,7 +202,20 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes){
           }
           jamb=j;
         }
-        if(j-start>=short*(erosion ? .014 : .022)){
+        if(bridgeDoors){
+          // Require two facing tips for wider openings. With one tip the
+          // opposite jamb can be a perpendicular partition (T junction).
+          if(j-start>=3){
+            const gap=start-end;
+            if(end>=0&&gap<short*.34){
+              const left=isTip(line,end-1,1),right=isTip(line,start,-1);
+              if(gap<short*.025||(left&&right)||((left||right)&&gap<short*.21)){
+                for(let k=end;k<start;k++)walls[offset+k*stride]=1;
+              }
+            }
+            end=j;
+          }
+        }else if(j-start>=short*(erosion ? .014 : .022)){
           if(!erosion)for(let k=start;k<j;k++)walls[offset+k*stride]=1;
           if(end>=0&&start-end<short*bridge)for(let k=end;k<start;k++)walls[offset+k*stride]=1;
           end=j;
