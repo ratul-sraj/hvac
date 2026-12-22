@@ -63,7 +63,7 @@
       <h1>Cooling loads,<br><span class="hl">room by room.</span></h1>
       <p class="lead">Turn a floor plan or room schedule into a cooling load estimate. Check each room, adjust assumptions and export your report.</p>
       <div class="hero-cta">
-        <a class="btn btn-lg" id="hero-cta" href="app.html">Open calculator &nbsp; →</a>
+        <a class="btn btn-lg" id="hero-cta" href="app.html?view=import">Upload Floor Plan</a>
         <a class="btn btn-lg btn-ghost" href="app.html?go=1">Try a sample plan</a>
       </div>
       <p class="formats">Free · No sign-up · PDF, CSV, TSV and XLSX</p>
@@ -273,7 +273,7 @@
   for (var j = 0; j < links.length; j++) {
     var href = links[j].getAttribute('href');
     if (!href || !/(^|\/)app\.html([?#]|$)/.test(href)) continue;
-    links[j].setAttribute('href', href.split('#')[0].split('?')[0] + (href.includes('go=1') ? '?go=1&' : '?') + qs);
+    links[j].setAttribute('href', href + (href.includes('?') ? '&' : '?') + qs);
   }
 })();
 </script>

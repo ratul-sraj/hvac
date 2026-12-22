@@ -174,13 +174,11 @@ try {
   const cta = await page.goto(url(LANDING), { waitUntil: "networkidle2", timeout: 60000 })
     .then(() => page.$eval("#hero-cta", (e) => ({ href: e.getAttribute("href"), text: e.innerText.trim() })))
     .catch(() => null);
-  // The hero CTA must reach the calculator AND name a sample: the visitor's first sight has to be a
-  // finished calculation, because the measured bounce was 13 arrivals -> 1 reaching the calculator.
-  ok("landing hero CTA points at the calculator, asking to be landed on a worked example",
-    !!cta && /^app\.html(\?|$)/.test(cta.href) && /(^|[?&])go=1(&|$)/.test(cta.href),
-    cta ? `href="${cta.href}" text="${cta.text}"` : "no #hero-cta element found");
-  ok("landing hero CTA mentions the calculator",
-    !!cta && /calculat/i.test(cta.text), cta ? cta.text : "-");
+  ok("landing hero opens the calculator import view",
+    !!cta && /^app\.html\?/.test(cta.href) && new URL(cta.href, "https://localhost").searchParams.get("view") === "import",
+    cta ? cta.href : "missing hero link");
+  ok("landing hero names the upload action", cta?.text === "Upload Floor Plan", cta?.text);
+  ok("sample plan remains available", !!(await page.$('a[href*="app.html?go=1"]')));
 
   ok("landing content: has 'TR' and a link to app.html",
     /\bTR\b/.test(homeText) && /href="app\.html"/.test(homeHtml),
