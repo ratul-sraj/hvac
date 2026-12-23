@@ -244,8 +244,12 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,b
       // widths, require alignment, continuation, ink or nearby returns.
       if(width<1.08){
         if(units<=1.5)return units<.22||support(2*weight)>.15||Math.min(clearance(-1),clearance(1))<.65;
+        // A jamb can project a little past a perpendicular partition.
+        // Only bridge up to 12 wall thicknesses when both ends have
+        // a nearby edge. The page-wide open-span limit still applies.
+        if(units<=12&&arm<1.5)return true;
         if(units<=10.65){
-          if(arm<1.08||near<.93||support(weight)>.93)return true;
+          if(near<.93||support(weight)>.93)return true;
           let ink=0;
           for(let k=end;k<start;k++)if(!paper[off+k*stride])ink++;
           return ink>gap*.22||Math.max(clearance(-1),clearance(1))<=2.5;

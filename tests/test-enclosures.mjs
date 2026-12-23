@@ -230,3 +230,20 @@ const group=[west,east,rectangle(210,95),rectangle(315,95)];
 assert.equal(combineScans([[isolated],group]).length,4);
 assert.equal(combineScans([[isolated],group],[{at:{x:550,y:50}}]).length,5);
 assert.equal(combineScans([[isolated],[]]).length,1);
+
+// A perpendicular partition projects past the jamb. The short opening
+// should enclose the corner room, but a long open connection must remain.
+for(const transpose of [false,true])for(const tip of [185,135]){
+  image.data.fill(255);
+  for(let y=55;y<445;y++)for(let x=55;x<445;x++){
+    if(x<62||x>=438||y<62||y>=438||
+       (Math.abs(x-250)<=3&&y<=tip)||(Math.abs(y-250)<=3&&x>=239)){
+      const offset=4*(transpose?x*w+y:y*w+x);
+      image.data.fill(0,offset,offset+3);
+    }
+  }
+  const spaces=detectEnclosures(image,box,trace,{bridgeDoors:true,angle:0});
+  assert.equal(spaces.length,tip===185?2:1);
+  if(tip===185)assert.ok(spaces.some(r=>Math.abs(r.areaPt2/185**2-1)<.03));
+}
+console.log('PASS offset door jambs and open connections in both orientations');
