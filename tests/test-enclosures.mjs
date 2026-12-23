@@ -140,7 +140,7 @@ console.log('PASS optional double-door closure and open spans');
 
 // Automatic review must not assign a merged outline, reuse an occupied
 // area or select two proposals for the same label.
-const {combineScans}=await import('../js/page-detection.js');
+const {combineScans,reviewScans}=await import('../js/page-detection.js');
 function rectangle(x,width){
   return {areaPt2:width*100,rings:[[{x,y:0},{x:x+width,y:0},{x:x+width,y:100},{x,y:100}]]};
 }
@@ -200,3 +200,33 @@ const furnished=detectEnclosures(image,box,trace,{bridgeDoors:true,angle:0});
 assert.equal(furnished.length,4);
 assert.ok(furnished.every(room=>Math.abs(room.areaPt2/185**2-1)<.03));
 console.log('PASS wide openings and furniture against a wall');
+
+// Two recesses facing across a doorway can leave one continuous contour.
+// Prefer the two enclosed spaces and never treat two labels as one room.
+function recessed(count,depth=35){
+  const points=[[0,0]];
+  for(let i=0;i<count;i++){
+    const x=30+i*40;
+    points.push([x,0],[x,depth],[x+8,depth],[x+8,0]);
+  }
+  points.push([200,0],[200,100],[0,100]);
+  const ring=points.map(([x,y])=>({x,y}));
+  return {rings:[ring],areaPt2:trace.polygonAreaPt2(ring)};
+}
+const joined=recessed(2),complex=recessed(4);
+const separated=reviewScans([[west,east],[joined]]);
+assert.equal(separated.withheld,true);
+assert.deepEqual(separated.choices.map(c=>c.areaPt2),[9500,9500]);
+assert.equal(reviewScans([[both],[both]],labels).withheld,true);
+assert.equal(combineScans([[],[complex]]).length,0);
+assert.equal(combineScans([[complex],[complex]])[0].possibleMerge,false);
+assert.equal(combineScans([[],[complex]],[labels[0]])[0].possibleMerge,true);
+assert.equal(combineScans([[west,east],[joined]],[labels[0]])[0].label,labels[0]);
+assert.equal(combineScans([[west,east],[joined]],[labels[0]])[0].possibleMerge,false);
+console.log('PASS conflicting enclosure scans and possible merged-room warnings');
+assert.equal(combineScans([[],[recessed(4,12)]]).length,1);
+const isolated=rectangle(500,80);
+const group=[west,east,rectangle(210,95),rectangle(315,95)];
+assert.equal(combineScans([[isolated],group]).length,4);
+assert.equal(combineScans([[isolated],group],[{at:{x:550,y:50}}]).length,5);
+assert.equal(combineScans([[isolated],[]]).length,1);

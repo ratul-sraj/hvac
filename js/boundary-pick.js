@@ -1,4 +1,4 @@
-import {combineScans,scanBoth} from './page-detection.js';
+import {combineScans,reviewScans,scanBoth} from './page-detection.js';
 import {isFittingName} from './labelclass.js';
 import {doorwayJoins} from './doorways.js';
 import {scanWalls} from './scan-walls.js';
@@ -138,9 +138,9 @@ export function wireBoundaryPick(api){
       (!r.polyDrawing||r.polyDrawing===plan.drawingId));
     const labels=plan.useScanLabels===false?[]:state.rooms.filter(r=>Number(r.page||1)===plan.page&&Number.isFinite(r.at?.x)&&
       Number.isFinite(r.at?.y)&&!isFittingName(r.name)&&!r.dimensionHint);
-    const choices=combineScans(scans,labels,existing,area=>trace.pt2ToM2(area,planScaleDenom()));
-    const matched=new Set(choices.map(r=>r.label));
-    return {choices,located:labels.length,missing:labels.filter(r=>!existing.includes(r)&&!matched.has(r)).length};
+    const {choices,withheld}=reviewScans(scans,labels,existing,area=>trace.pt2ToM2(area,planScaleDenom()));
+    const matched=new Set(choices.filter(r=>!r.possibleMerge).map(r=>r.label));
+    return {choices,withheld,located:labels.length,missing:labels.filter(r=>!existing.includes(r)&&!matched.has(r)).length};
   }
   async function automatic(){
     const pending=masks(),current=job;
@@ -153,8 +153,8 @@ export function wireBoundaryPick(api){
         if(state.ui.busy||state.ui.autoSetupBusy||state.ui.traceBusy){
           current.timer=setTimeout(refresh,200);return;
         }
-        const {choices,located,missing}=select(scans,trace);
-        publish({page:plan.page,total:choices.length,located,missing,agreed:choices.filter(c=>c.agreement).length});
+        const {choices,withheld,located,missing}=select(scans,trace);
+        publish({page:plan.page,total:choices.length,withheld,located,missing,agreed:choices.filter(c=>c.agreement).length});
       };
       current.refresh=refresh;
       refresh();
@@ -204,11 +204,11 @@ export function wireBoundaryPick(api){
         index=(i+choices.length)%choices.length;
         const polygon=roundRing(choices[index].rings[0]);
         const areaM2=trace.pt2ToM2(trace.polygonAreaPt2(polygon),denom);
-        proposal={region:{polygon,areaM2},page,scan:true,stale,label:choices[index].label};
+        proposal={region:{polygon,areaM2},page,scan:true,stale,label:choices[index].possibleMerge?null:choices[index].label};
         plan.overlay.setPendingRing(polygon,page);
         note.textContent='Outline '+(index+1)+' of '+choices.length+' · '+areaM2.toFixed(2)+' m² at 1:'+denom+'. Check edges and scale.'+
-          (choices[index].agreement?' Both scans agree.':' Check this proposed boundary carefully.')+
-          (choices[index].label?' Suggested room: '+choices[index].label.name:'')+
+          (choices[index].possibleMerge?' Possible combined rooms. Check every doorway and select a room manually only if the outline covers one room.':choices[index].agreement?' Both scans agree.':' Check this proposed boundary carefully.')+
+          (proposal.label?' Suggested room: '+choices[index].label.name:'')+
           (choices[index].areaConflict?' Area differs by over 10% from the saved room. Check the scale and walls.':'');
       }
       prev.hidden=next.hidden=choices.length===1;

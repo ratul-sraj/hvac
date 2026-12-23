@@ -162,6 +162,7 @@ export function studio(api){
       `<strong>Page ${info.page} · ${info.total} suggested ${info.total===1?'outline':'outlines'}</strong>
        <p>${info.located?info.located+' room labels · '+info.missing+' still unmatched':'No room labels to match'}</p>
        ${info.total?`<p>Both scans agree on ${info.agreed} of ${info.total} outlines. ${info.agreed<info.total?'Check the others for missing walls and merged rooms.':''}</p>`:''}
+       ${info.withheld?'<p>Some outlines may span multiple rooms. We left them out of the suggestions. Check the drawing and trace missing rooms separately.</p>':''}
        ${info.total?'Verify scale and edges before assigning. These suggestions do not affect totals.':'Use the drawing to check any missing rooms.'}
        <div class="line">${info.total?button('reviewScan','Review outlines','plan','primary'):button('plan','Open drawing','plan')}</div>`;
     if(panel.dataset.content!==text){panel.innerHTML=text;panel.dataset.content=text}
