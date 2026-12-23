@@ -180,7 +180,7 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,b
   const walls=new Uint8Array(size);
   if(erosion)for(let i=0;i<size;i++)walls[i]=1-free[i];
 
-  const weighted=restoreStrokes&&bridgeDoors&&recoverPartitions(paper,free,walls,w,h,short);
+  const weight=restoreStrokes&&bridgeDoors&&recoverPartitions(paper,free,walls,w,h,short);
   // Only extend existing wall runs in their own direction. Always read
   // from the unbridged grid so a horizontal repair can't seed a vertical one.
   for(const vertical of [false,true]){
@@ -203,6 +203,63 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,b
       }
       return true;
     }
+    // Measure support in units of the dominant wall thickness. These
+    // cutoffs approximate a shallow decision tree fitted on rendered plans.
+    // Inspect the original mask only, so one repair cannot create another.
+    function supportedGap(line,start,end){
+      const gap=start-end,spanRatio=gap/short,units=gap/weight;
+      const off=line*normal;
+      // Close tiny interruptions at reconstructed wall junctions.
+      if(gap<=weight&&(paper[off+(end-1)*stride]||paper[off+start*stride]))return true;
+      function section(pos){
+        if(pos<0||pos>=span)return {width:-1,arm:0};
+        function reach(side){
+          let r=line;
+          while(r>=0&&r<n&&!free[r*normal+pos*stride]&&Math.abs(r-line)<6*weight)r+=side;
+          return Math.abs(r-line);
+        }
+        const a=reach(-1),b=reach(1);
+        return {width:(a+b-1)/weight,arm:Math.min(a,b)/weight};
+      }
+      function depth(pos,dir){
+        let k=0;
+        while(k<=13*weight&&pos>=0&&pos<span&&!free[off+pos*stride]){pos+=dir;k++}
+        return k/weight;
+      }
+      const left=end-1,right=start;
+      const a=section(left),b=section(right);
+      const width=Math.min(a.width,b.width),arm=Math.max(a.arm,b.arm);
+      const l=depth(left,-1),r=depth(right,1);
+      const near=Math.min(l,r),far=Math.max(l,r);
+      function support(back){
+        return Math.min(section(left-back).width,section(right+back).width);
+      }
+      function clearance(dir){
+        const mid=Math.floor((end+start)/2);
+        let r=line;
+        while(r>=0&&r<n&&Math.abs(r-line)<=6*weight&&free[r*normal+mid*stride])r+=dir;
+        return Math.abs(r-line)/weight;
+      }
+      // A narrow end suggests an interrupted wall. For ordinary door
+      // widths, require alignment, continuation, ink or nearby returns.
+      if(width<1.08){
+        if(units<=1.5)return units<.22||support(2*weight)>.15||Math.min(clearance(-1),clearance(1))<.65;
+        if(units<=10.65){
+          if(arm<1.08||near<.93||support(weight)>.93)return true;
+          let ink=0;
+          for(let k=end;k<start;k++)if(!paper[off+k*stride])ink++;
+          return ink>gap*.22||Math.max(clearance(-1),clearance(1))<=2.5;
+        }
+      }
+      // Broad ends may be perpendicular walls. Compare the cross sections
+      // behind both faces to distinguish short stubs from solid blocks.
+      const half=Math.floor(weight/2);
+      const behind=Math.max(section(left-half).width,section(right+half).width);
+      if(width<1.08)return behind<=1.36||(arm<1.08?spanRatio<.285&&far<13:Math.max(clearance(-1),clearance(1))<=5.65);
+      if(units<.22)return width>6.2||far>1.65;
+      if(far<.93)return Math.min(a.arm,b.arm)<1.08&&(spanRatio>.115||arm<1.08);
+      return behind<=1.5||(near<.93&&far>1.08);
+    }
     for(let line=0;line<n;line++){
       const offset=vertical?line:line*w;
       let end=-1,jamb=-1;
@@ -221,13 +278,17 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,b
           jamb=j;
         }
         if(bridgeDoors){
-          // Require two facing tips for wider openings. With one tip the
-          // opposite jamb can be a perpendicular partition (T junction).
+          // Without a reliable wall weight, fall back to facing tips.
           if(j-start>=3){
             const gap=start-end;
             if(end>=0&&gap<short*.34){
-              const left=isTip(line,end-1,1),right=isTip(line,start,-1);
-              if(gap<short*.025||(left&&right)||((left||right)&&gap<short*.21)){
+              let bridgeGap;
+              if(weight)bridgeGap=supportedGap(line,start,end);
+              else{
+                const left=isTip(line,end-1,1),right=isTip(line,start,-1);
+                bridgeGap=gap<short*.025||(left&&right)||((left||right)&&gap<short*.21);
+              }
+              if(bridgeGap){
                 for(let k=end;k<start;k++)walls[offset+k*stride]=1;
               }
             }
@@ -242,7 +303,7 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,b
       }
     }
   }
-  if(restoreStrokes&&!weighted)restoreRuns(paper,free,walls,w,h,short);
+  if(restoreStrokes&&!weight)restoreRuns(paper,free,walls,w,h,short);
   return walls;
 }
 
@@ -312,7 +373,7 @@ function recoverPartitions(paper,free,walls,w,h,short){
   }
   let weight=0;
   for(let k=3;k<histogram.length;k++)if(histogram[k]>histogram[weight])weight=k;
-  if(!weight||histogram[weight]<short*.35)return false;
+  if(!weight||histogram[weight]<short*.35)return 0;
   const radius=Math.floor(weight/2);
   // Reconstruct a thin door or glazing stroke only beside existing masonry.
   for(const vertical of [false,true]){
@@ -336,17 +397,26 @@ function recoverPartitions(paper,free,walls,w,h,short){
               }
             }
             // A long thin run with a perpendicular return at each end
-            // on the same side is more likely a cabinet or desk.
+            // on the same side suggests a cabinet, even against one wall.
+            // Two solid junctions instead support a real partition.
+            const none=0,masonry=1,thinReturn=2;
             function returnsAt(pos,dir){
               const extent=Math.max(4,weight);
+              let solid=false;
               for(let u=Math.max(0,pos-2);u<=Math.min(span-1,pos+2);u++){
                 let r=line;
                 while(r>=0&&r<n&&Math.abs(r-line)<extent&&!paper[r*normal+u*stride])r+=dir;
-                if(Math.abs(r-line)>=extent)return true;
+                if(Math.abs(r-line)>=extent){
+                  if(free[(r-dir)*normal+u*stride])return thinReturn;
+                  solid=true;
+                }
               }
-              return false;
+              return solid?masonry:none;
             }
-            const fixture=[-1,1].some(side=>returnsAt(i,side)&&returnsAt(j-1,side));
+            const fixture=[-1,1].some(side=>{
+              const a=returnsAt(i,side),b=returnsAt(j-1,side);
+              return a&&b&&(a===thinReturn||b===thinReturn);
+            });
             if(!fixture&&(supported||thin>short*.09))for(let r=lo;r<=hi;r++)
               for(let k=a;k<b;k++)walls[r*normal+k*stride]=1;
           }
@@ -356,7 +426,7 @@ function recoverPartitions(paper,free,walls,w,h,short){
     }
   }
   for(let q=0;q<w*h;q++)free[q]=1-walls[q];
-  return true;
+  return weight;
 }
 
 function thinSheet(data,w,h){

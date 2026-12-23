@@ -176,3 +176,27 @@ for(let y=55;y<445;y++)for(let x=55;x<445;x++){
 }
 assert.equal(detectEnclosures(image,box,trace,{bridgeDoors:true}).length,4);
 console.log('PASS area corroboration, conflict warnings and furniture rejection');
+
+// Short perpendicular posts must not split a room across a wide opening.
+image.data.fill(255);
+for(let y=55;y<445;y++)for(let x=55;x<445;x++){
+  if(x<62||x>=438||y<62||y>=438||Math.abs(x-250)<=3||Math.abs(y-250)<=3||
+    (y>=145&&y<165&&(Math.abs(x-70)<=3||Math.abs(x-237)<=3))){
+    image.data.fill(0,4*(y*w+x),4*(y*w+x)+3);
+  }
+}
+assert.equal(detectEnclosures(image,box,trace,{bridgeDoors:true,angle:0}).length,4);
+
+// A cabinet touching the west wall should neither split the room nor
+// turn its horizontal edges into thick walls that shrink the measured area.
+image.data.fill(255);
+for(let y=55;y<445;y++)for(let x=55;x<445;x++){
+  if(x<62||x>=438||y<62||y>=438||Math.abs(x-250)<=3||Math.abs(y-250)<=3||
+    (x>=60&&x<=180&&y>=110&&y<=185&&(x<=61||x>=179||y<=111||y>=184))){
+    image.data.fill(0,4*(y*w+x),4*(y*w+x)+3);
+  }
+}
+const furnished=detectEnclosures(image,box,trace,{bridgeDoors:true,angle:0});
+assert.equal(furnished.length,4);
+assert.ok(furnished.every(room=>Math.abs(room.areaPt2/185**2-1)<.03));
+console.log('PASS wide openings and furniture against a wall');
