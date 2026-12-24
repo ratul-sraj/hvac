@@ -1,4 +1,4 @@
-import {combineScans,reviewScans,scanBoth} from './page-detection.js';
+import {reviewScans,scanBoth} from './page-detection.js';
 import {isFittingName} from './labelclass.js';
 import {doorwayJoins} from './doorways.js';
 import {scanWalls} from './scan-walls.js';
@@ -90,10 +90,6 @@ async function pageMasks(pg,trace,makeCanvas=()=>document.createElement('canvas'
     return scanRaster(ctx.getImageData(0,0,canvas.width,canvas.height),
       {x0,y0:y1-canvas.height/scale,x1:x0+canvas.width/scale,y1},trace,signal);
   }finally{canvas.width=canvas.height=1}
-}
-
-export async function scanPageRooms(pg,trace,makeCanvas){
-  return combineScans(await pageMasks(pg,trace,makeCanvas));
 }
 
 export function wireBoundaryPick(api){

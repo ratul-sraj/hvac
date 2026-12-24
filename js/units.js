@@ -92,7 +92,6 @@ export function fmtAir(ls, sys) { return fin(ls) ? fmtValue(air(ls, sys)) : '-';
 export function fmtPower(w, sys) { return fin(w) ? fmtValue(power(w, sys)) : '-'; }
 export function fmtArea(m2, sys, dp = 1) { return fin(m2) ? fmtValue(area(m2, sys), dp) : '-'; }
 export function fmtDensity(wm2, sys) { return fin(wm2) ? fmtValue(density(wm2, sys), 1) : '-'; }
-export function fmtWithUnit(v, unit, dp = null) { return fin(v) ? `${fmtValue(v, dp)} ${unit}` : '-'; }
 
 /** Unit of the level/room table headers, e.g. "Supply air (CFM)". */
 export function header(label, unit) { return `${label} (${unit})`; }

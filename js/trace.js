@@ -93,7 +93,6 @@ function flattenCurve(x0, y0, x1, y1, x2, y2, x3, y3, out, mx) {
  */
 export function segmentsFromOperatorList(fnArray, argsArray, OPS, ctm) {
   let m = ctm || [1, 0, 0, 1, 0, 0];
-  const mx = { width: 1, color: null };
   const segments = [];
   // Raw cubic curves (start + two controls + end), in page space, kept un-flattened. js/scalecal.js
   // reads these for its object-prior estimator: a door swing is one curveTo, and its control points
@@ -997,16 +996,9 @@ export function traceRooms(p) {
   return drainSync(traceRoomsGen(p));
 }
 
-/** The async face of traceRooms: identical maths, but it yields to `onProgress({done, total})` once
- *  per room label for the flood pass AND once per room for the outline pass, so a caller can let the
- *  browser paint. */
-export async function traceRoomsAsync(p, onProgress) {
-  return driveGen(traceRoomsGen(p), onProgress);
-}
-
 function* traceRoomsGen(p) {
   const core = yield* extractRegionsGen(p);
-  const { w, box, pxPerPt, denom, regions, labelsPerRegion, regionByRoom, regionOf, seeds } = core;
+  const { w, box, pxPerPt, denom, labelsPerRegion, regionByRoom, regionOf, seeds } = core;
   const results = [];
   let outlined = 0;
   for (const s of seeds) {

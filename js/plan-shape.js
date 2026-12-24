@@ -1,16 +1,15 @@
-import { areaFromRect, roomFromRect, round2, isDrawnRoom, isPlacedRoom } from './planview.js';
+import { roomFromRect, round2, isDrawnRoom, isPlacedRoom } from './planview.js';
 import { polyAreaM2, ringIsUsable, ringBBox, roundRing } from './polyshape.js';
 
 // Hand-drawn and attached shapes share the same live plan state and app callbacks.
 export function createPlanShapeTools(ctx) {
-  const { state, plan, roomDenom, roomById, planScaleDenom, setStatus, renderAll, saveSoon, saveNow,
-    normalizeRoom, undoBegin, undoCommit, undoPush, addRooms, newId, el, closeDetail,
-    ensureTableRoom, ensureUndoDeleteButton, $, esc, pickerRooms, roomOptionLabel, openDetail,
-    planHideScaleFix, fmt, drawingBytesForTrace, loadTraceModule, pdfjs, planTraceBusy,
-    planButtonWorking, planProgressShow, planProgressIndeterminate, nextFrame,
-    planProgressCount, planProgressHide, planSync, planRenderGeometry, planLevelForPage,
-    lineSegmentsForPage, segmentsInBox, TRACE_PX_PER_PT, TRACE_THICKNESS, ringFor, passLabel,
-    planSetMode, planSelectRoom, NON_AC_WORDS, isDrawnRoom, isPlacedRoom } = ctx;
+  const {
+    state, plan, roomDenom, roomById, planScaleDenom, setStatus, renderAll, saveSoon, saveNow,
+    normalizeRoom, undoPush, addRooms, newId, el, closeDetail, esc, pickerRooms, roomOptionLabel,
+    openDetail, fmt, drawingBytesForTrace, loadTraceModule, pdfjs, planSync, planRenderGeometry,
+    planLevelForPage, lineSegmentsForPage, TRACE_PX_PER_PT, TRACE_THICKNESS, ringFor, passLabel,
+    planSetMode, planSelectRoom, NON_AC_WORDS
+  } = ctx;
 function areaIsTyped(room) {
   return !!(room && room.areaTyped);
 }
@@ -525,14 +524,11 @@ function planCreateShapeRoom(shape) {
   }
 }
 
-/** The drawing scale is the one input the whole panel depends on, so changing it re-measures every
- *  room that was drawn (their areas are derived from the rectangle, not typed). PLACED rooms are
- *  deliberately skipped: their box was computed BACK from the room's own area, so their area is the
- *  input, not the output — re-measuring them from the box at a new scale would silently change the
- *  load. Only hand-drawn rooms (a real traced boundary) own their area through their rectangle. */
-  return { areaIsTyped, isDrawnPolyRoom, roomHasShape, shapeRing, shapePage, setRoomRing,
-    drawnPolyArea, ringAreaIfUsable, planConvertRectToPoly, planFitShapeToWalls, planDrawShape,
-    planShowShapeChooser, planHideShapeChooser, planCommitShape, planDetachShape, planMoveShapeTo,
-    planDrawRoom, planCreateShapeRoom, FIT_BUBBLE_M, FIT_PRUNE_M,
-    get pendingShape() { return pendingShape; }, set pendingShape(value) { pendingShape = value; } };
+  return {
+    areaIsTyped, isDrawnPolyRoom, roomHasShape, setRoomRing, ringAreaIfUsable,
+    planConvertRectToPoly, planFitShapeToWalls, planDrawShape, planShowShapeChooser,
+    planCommitShape, planDetachShape, planMoveShapeTo, planDrawRoom,
+    get pendingShape() { return pendingShape; },
+    set pendingShape(value) { pendingShape = value; }
+  };
 }

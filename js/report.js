@@ -204,10 +204,6 @@ export function toCsv(project, calcResult) {
 
 /* ---------------- printable report ---------------- */
 
-function kvRows(pairs) {
-  return pairs.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
-}
-
 const REPORT_CSS = `
   * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;

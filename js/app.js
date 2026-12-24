@@ -15,14 +15,14 @@ import {storeDraft} from './studio-core.js';
 
 import {
   COUNTRIES, CLIMATES, ORIENTS, SPACE_TYPES, DEFAULT_PROJECT,
-  normalizeRoom, calcRoom, calcProject, guessSpaceType, NON_AC_WORDS,
+  normalizeRoom, calcRoom, guessSpaceType, NON_AC_WORDS,
 } from './calc.js';
-import { buildReportHtml, toCsv, fmt, groupByLevel, breakdown, esc, typeLabel, refusalHtml } from './report.js';
+import { buildReportHtml, toCsv, fmt, groupByLevel, breakdown, esc, typeLabel } from './report.js';
 // The single source of truth for every conversion, unit and label (js/units.js). The load itself is
 // always computed in SI; these helpers only convert an already-computed result for display, so the
 // screen can never disagree with itself about what a number means. No literal factor is written here.
 import {
-  air, airUnit, power, powerUnit, area, areaUnit,
+  airUnit, powerUnit, areaUnit,
   areaPerTr, areaPerTrUnit, length, lengthUnit,
   fmtValue, fmtPower, fmtAir, fmtArea,
   header, systemLabel, normSystem,
@@ -32,24 +32,11 @@ import {
 import { detectUnits } from './unitdetect.js';
 import { parsePdf } from './pdfparse.js';
 import * as pdfjs from '../vendor/pdf.min.mjs';
-import {
-  roomFromRect, areaFromRect, dimsFromRect, round2, isDrawnRoom,
-  rectFromLabel, isPlacedRoom,
-  normalizeRect, rectIsUsable, rectToViewBox, pdfPointToView, viewPointToPdf,
-  DRAWING_SCALES, DEFAULT_SCALE_DENOM,
-} from './planview.js';
-// Pure ring maths for a hand-drawn polygon (js/polyshape.js): the shoelace area in m² (through the
-// SAME scale conversion the placed rectangles use) and the simplicity test that lets the app refuse
-// a self-crossing or zero-area shape. No DOM, so it is loaded with the app, not on demand.
-import { polyAreaM2, ringIsUsable, ringBBox, roundRing } from './polyshape.js';
-// The stairwell rule for the "Fill areas" control: js/autotrace.js owns it, and the control needs it
-// synchronously to decide whether a blank named room is worth offering (a stairwell never is). The
-// matcher itself is still loaded on demand, with the tracer.
-import { isStairwellName } from './autotrace.js';
+import { pdfPointToView } from './planview.js';
 
 // The design basis: every figure the load depends on with its source, and the gate that refuses to
 // total a load built on figures nobody has stood behind (js/basis.js).
-import { BASIS_FIELDS, basisFromProject, basisGaps, basisStats, basisLine, confirmField, savedBasis,
+import { BASIS_FIELDS, basisGaps, basisStats, basisLine, savedBasis,
   basisStatements, openStatements } from './basis.js';
 // Anonymous usage counting (js/usage.js): a strict allowlist of real actions plus
 // the utm_* campaign tags already in the URL. No cookies, no ids, no plan data —
@@ -697,7 +684,7 @@ function syncProjectInputs() {
     projInput('country').add(new Option(state.project.country,state.project.country));
   }
   showWeather();
-  for (const [key, kind] of PROJ_FIELDS) {
+  for (const [key] of PROJ_FIELDS) {
     const input = projInput(key);
     if (!input) continue;
     input.value = state.project[key] === undefined || state.project[key] === null ? '' : state.project[key];
@@ -1573,15 +1560,23 @@ const planTools = createPlanTools({
   updateLive, pdfjs, createPlanGestures, fmt, fmtArea, areaUnit, esc, normalizeRoom, NON_AC_WORDS, track,
   drawingStoreKey: DRAWING_STORE_KEY,
 });
-const { sameDrawingKey, ensurePlanModules, planScaleDenom, planRoomAreaText, planHintText, planSync, planRenderGeometry, drawingIdentity, polyIsStale, rectIsStale, staleShapeRooms, ensureStaleShapesButton, updateStaleShapesButton, planAnnounceStaleShapes, removeStaleShapes, planSelectRoom, scrollRowIntoView, flashTableRow, roomDenom, roomById, undoBegin, undoCommit, undoPush, undoPlanEdit, planRoomMoved, planRoomMoveEnd, planDeleteRoom, planPlaceAllRooms, planClearPlaced, lineSegmentsForPage, segmentsInBox, ringFor, largestRing, traceReasonBucket, bump, positionedRooms, drawingBytesForTrace, nextFrame, planTraceBusy, placePlanProgress, planProgressShow, planProgressCount, planProgressIndeterminate, planProgressHide, planButtonWorking, yieldToBrowser, planTraceOutlines, roomsHavePlanGeometry, maybeAutoSetupPlan, planAutoSetup, planAutoSetupStatus, planShowScaleFix, planHideScaleFix, planCalibrateScale, scaleBannerText, planShowScaleConfidence, planOfferScale, isPresetScale, planRenderScaleOptions, planApplyCustomScale, planAskCustomScale, passLabel, planTraceClear, roomHasArea, fillableRooms, fillReasonWords, fillReasonSummary, planSyncFillButton, planUndoFill, planApplyFill, planFillSignature, planFillAreas, planLevelForPage, areaIsTyped, isDrawnPolyRoom, roomHasShape, shapeRing, shapePage, setRoomRing, drawnPolyArea, ringAreaIfUsable, planConvertRectToPoly, planFitShapeToWalls, planDrawShape, planShowShapeChooser, planHideShapeChooser, planCommitShape, planDetachShape, planMoveShapeTo, planDrawRoom, planCreateShapeRoom, planApplyScale, storeDrawing, restoreDrawing, unloadPlan, normalizeRoomName, rehydratePositions, planGoTo, planZoomBy, planFitWidth, planSetMode, reserveTotalsBar, planWire, openPlan, plan, scaleFixUsedDrawing, DRAWING_ID_SAMPLE, btnStaleShapes, rowFlashTimer, undoStack, UNDO_DEPTH, pendingUndo, cloneRooms, TRACE_PX_PER_PT, TRACE_THICKNESS, yieldChannel, yieldResolvers, CUSTOM_SCALE_VALUE, CUSTOM_SCALE_MAX, FILL_REASON_WORDS, lastFill, FIT_BUBBLE_M, FIT_PRUNE_M, zoomBusy, zoomFactor, planAutoSetupDone, planDebugSnapshot, hasPendingShape, invalidatePlanSetup } = planTools;
+const {
+  drawingIdentity, scrollRowIntoView, flashTableRow, planPlaceAllRooms, planClearPlaced,
+  drawingBytesForTrace, placePlanProgress, planTraceOutlines, roomsHavePlanGeometry,
+  maybeAutoSetupPlan, planAutoSetup, planRenderScaleOptions, planTraceClear, roomHasArea,
+  planSyncFillButton, planUndoFill, planFillAreas, areaIsTyped, roomHasShape,
+  planFitShapeToWalls, planDrawShape, planShowShapeChooser, planCommitShape, planDetachShape,
+  planMoveShapeTo, restoreDrawing, unloadPlan, planGoTo, planFitWidth, reserveTotalsBar,
+  openPlan, plan, planAutoSetupDone, planDebugSnapshot, hasPendingShape, invalidatePlanSetup
+} = planTools;
 
 const table = createTableModule({ state, el, fmtArea, unitsSys, areaUnit, esc, roomHasShape, areaSourceOf,
   normalizeRoom, fmt, SPACE_TYPES, ORIENTS, fmtPower, fmtAir, areaPerTr, m2PerTr, fmtValue,
   sortedIndices, currentCalc });
-const { sourceLabel, areaBadge, areaSourceBadge, shapeBadge, shapeNote, pickerRooms,
-  shapeTargetOptions, roomOptionLabel, shapeOwnerLabel, renderPlanShapeLink, shapeLinkBlock,
-  openAreaBlock, defaultText, numInput, rowHtml, ensureTableRoom, renderTable, renderSortHeaders,
-  studioPageSize } = table;
+const {
+  shapeNote, shapeLinkBlock, openAreaBlock, defaultText, ensureTableRoom, renderTable,
+  renderSortHeaders, studioPageSize
+} = table;
 const summary = createSummaryModule({ state, el, esc, fmt, fmtPower, fmtAir, powerUnit, airUnit,
   fmtArea, areaUnit, fmtValue, areaPerTrUnit, areaPerTr, m2PerTr, unitsSys, groupByLevel,
   renderBasisPanel, basisGate, renderBasisRefusal, setExportEnabled, reserveTotalsBar, header,

@@ -25,7 +25,6 @@ export function scanWalls(imageData, box) {
         if (hit) { if(start<0) start=b; last=b; ink++; }
         if ((!hit || b===inner) && start>=0 && (b===inner || b-last>gap)) {
           if (last-start+1>=minRun && ink/(last-start+1)>.55) {
-            const X=n=>box.x0+n/w*(box.x1-box.x0), Y=n=>box.y1-n/h*(box.y1-box.y0);
             raw.push(horizontal ? {h:true,f:a,lo:start,hi:last} : {h:false,f:a,lo:start,hi:last});
           }
           start=hit?b:-1; last=hit?b:-1; ink=hit?1:0;

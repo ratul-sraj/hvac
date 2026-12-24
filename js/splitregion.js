@@ -39,7 +39,6 @@
 import {
   outlineFromRegion, outlineAreaPt2, pt2ToM2, metresPerPt, pointToCell, cellToPoint,
 } from './trace.js';
-import { isStairwellName } from './autotrace.js';
 
 // ---------------------------------------------------------------------------------------------
 // Tunables

@@ -14,7 +14,7 @@
 // quoted fields, `,` / `;` / tab delimiters, CRLF, a BOM, blank rows, totals rows, repeated header
 // rows, duplicate rows and a headerless 2-column (name, area) file.
 
-import { ORIENTS, guessSpaceType, NON_AC_WORDS } from "./calc.js";
+import { guessSpaceType, NON_AC_WORDS } from "./calc.js";
 
 export const SCHEDULE_EXTENSIONS = [".csv", ".tsv", ".xlsx"];
 

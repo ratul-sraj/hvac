@@ -3,6 +3,7 @@ import {createPlanGestures} from '../js/plan-gestures.js';
 import {createClimateDetection} from '../js/climate-detection.js';
 import {createProjectActions} from '../js/project-actions.js';
 import {createPlanTools} from '../js/plan-tools.js';
+import {createPlanShapeTools} from '../js/plan-shape.js';
 
 const noop = () => {};
 const planTools = createPlanTools({state:{ui:{}},el:{},createPlanGestures});
@@ -42,4 +43,16 @@ assert.equal(actions.safeName(),'Office-East');
 actions.exportCsv();
 actions.printReport();
 assert.deepEqual(notices.map(n=>n[0]),['warn','warn']);
-console.log('PASS: plan factory initialization, climates, pointer ownership, cancellation, export guards');
+
+// The real drawing coordinator supplies no rectangle predicates. A placed
+// label must not increment the sequence of manually drawn rooms.
+const drawingState = {rooms: [{rect:{x:0,placed:true}}, {rect:{x:10}}]};
+const shapes = createPlanShapeTools({
+  state:drawingState, plan:{page:1}, planScaleDenom:()=>100, newId:()=>3,
+  planLevelForPage:()=>'', renderAll:noop, saveSoon:noop, planRenderGeometry:noop,
+  setStatus:noop, planSelectRoom:noop,
+  addRooms(rooms){ drawingState.rooms.push(...rooms); return {added:rooms.length}; },
+});
+shapes.planDrawRoom({x:20,y:20,w:100,h:150});
+assert.equal(drawingState.rooms[2].name,'Drawn room 2');
+console.log('PASS: plan factory initialization, climates, pointer ownership, cancellation, export guards, drawn room numbering');

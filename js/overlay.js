@@ -817,14 +817,6 @@ export function createOverlay(rootEl, {
     render();
   }
 
-  function updateShapeCursor(e) {
-    if (!shapeDraft) return;
-    const vp = viewport();
-    if (!vp) return;
-    shapeDraft.cursorView = localPoint(e);
-    render();
-  }
-
   /** Commit the drawn ring: exactly one onDrawShape, and only when it has 3+ vertices. Usability
    *  (self-crossing / zero area) is the app's call — it owns the message the user sees. */
   function finishShape() {

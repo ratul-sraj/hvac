@@ -3,12 +3,13 @@ import { round2 } from './planview.js';
 
 // Browser facing tracing and progress controls, coordinated through live app callbacks.
 export function createPlanTraceTools(ctx) {
-  const { state, el, plan, setStatus, renderAll, saveSoon, planScaleDenom, loadTraceModule,
-    pdfjs, planCalibrateScale, planShowScaleConfidence, scaleBannerText, planShowScaleFix,
-    planHideScaleFix, planOfferScale, getScaleFixUsedDrawing, setScaleFixUsedDrawing,
-    fmt, roomById, normalizeRoom, planApplyScale, planMarkFittings, planSyncFillButton,
-    planPlaceAllRooms, passLabel, getPlanSetupGen, rehydratePositions, track, sameDrawingKey,
-    drawingStoreKey = 'current' } = ctx;
+  const {
+    state, el, plan, setStatus, renderAll, saveSoon, planScaleDenom, loadTraceModule, pdfjs,
+    planCalibrateScale, planShowScaleConfidence, planShowScaleFix, planHideScaleFix,
+    planOfferScale, getScaleFixUsedDrawing, fmt, roomById, planApplyScale, planMarkFittings,
+    planSyncFillButton, passLabel, getPlanSetupGen, rehydratePositions, track, sameDrawingKey,
+    drawingStoreKey = 'current'
+  } = ctx;
 const TRACE_PX_PER_PT = 2;      // raster resolution the module was measured at (see trace.js)
 const TRACE_THICKNESS = 2;      // wall stroke, in raster pixels
 
@@ -568,20 +569,10 @@ async function planTraceOutlines(opts) {
   }
 }
 
-/* ---- automatic setup of a freshly opened plan ---------------------------------------------------
- * A first-time visitor should not have to discover "Place all rooms" and "Trace real outlines": once
- * a drawing is loaded AND its rooms exist, the app runs those two steps itself — place first, then
- * trace, then stop. It never runs the area fill (that stays a manual button), never runs before the
- * rooms exist, and never runs when there is no drawing. A drawing whose rooms already carry geometry
- * (a re-load, a restored project, or the user's own work) is left exactly as it is, and a drawing is
- * set up at most once per session. Each step reuses the buttons' own progress bar, busy labels and
- * yielding; on any failure the run simply stops, the manual buttons stay usable and the bar is hidden
- * (every step hides it in its own finally). */
-
-  return { lineSegmentsForPage, segmentsInBox, ringFor, largestRing, traceReasonBucket, bump,
-    positionedRooms, drawingBytesForTrace, nextFrame, planTraceBusy, placePlanProgress,
-    planProgressShow, planProgressCount, planProgressIndeterminate, planProgressHide,
-    planButtonWorking, yieldToBrowser, planTraceOutlines, TRACE_PX_PER_PT, TRACE_THICKNESS,
-    yieldChannel, get yieldResolvers() { return yieldResolvers; } };
+  return {
+    lineSegmentsForPage, segmentsInBox, ringFor, drawingBytesForTrace, nextFrame, planTraceBusy,
+    placePlanProgress, planProgressShow, planProgressCount, planProgressIndeterminate,
+    planProgressHide, planButtonWorking, yieldToBrowser, planTraceOutlines, TRACE_PX_PER_PT,
+    TRACE_THICKNESS
+  };
 }
-

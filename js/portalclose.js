@@ -79,7 +79,6 @@ export function closeOpenings(segments, opts = {}) {
     const nd = nodes[n];
     if (nd.ends.length !== 1) continue;     // a junction or a corner: not the side of an opening
     const i = nd.ends[0];
-    const s = segs[i];
     const other = (nodeOf[i][0] === n) ? nodeOf[i][1] : nodeOf[i][0];
     const o = nodes[other];
     const len = Math.hypot(o.x - nd.x, o.y - nd.y);
@@ -107,7 +106,6 @@ export function closeOpenings(segments, opts = {}) {
       const nd = nodes[n];
       let best = null;
       for (const i of nd.ends) {
-        const s = segs[i];
         const other = (nodeOf[i][0] === n) ? nodeOf[i][1] : nodeOf[i][0];
         const o = nodes[other];
         const len = Math.hypot(o.x - nd.x, o.y - nd.y);

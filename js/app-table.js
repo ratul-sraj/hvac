@@ -46,7 +46,6 @@ function areaSourceBadge(raw) {
  *  The title spells out traced-vs-stated, because that difference is the whole point of the trace. */
 function shapeBadge(raw) {
   const hasPoly = !!(raw && Array.isArray(raw.poly) && raw.poly.length > 2);
-  const hasRect = !!(raw && raw.rect);
   if (hasPoly) {
     if (raw.source === 'drawn') {
       const a = Number(raw.area);
@@ -370,8 +369,8 @@ function renderSortHeaders() {
 }
 
 
-  return { sourceLabel, areaBadge, areaSourceOf, areaSourceBadge, shapeBadge, shapeNote,
-    pickerRooms, shapeTargetOptions, roomOptionLabel, shapeOwnerLabel, renderPlanShapeLink,
-    shapeLinkBlock, openAreaBlock, defaultText, numInput, rowHtml, ensureTableRoom, renderTable,
-    renderSortHeaders, studioPageSize };
+  return {
+    shapeNote, shapeLinkBlock, openAreaBlock, defaultText, ensureTableRoom, renderTable,
+    renderSortHeaders, studioPageSize, pickerRooms, roomOptionLabel, renderPlanShapeLink
+  };
 }

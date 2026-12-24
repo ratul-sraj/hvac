@@ -320,7 +320,6 @@ function parseSchedule(items, levelByPage, warnings) {
   if (head < 0) return null;
 
   const header = rows[head];
-  const textOfCol = (col) => (header.items[col] ? header.items[col].str : "");
   let nameCol = -1, areaCol = -1, lCol = -1, wCol = -1, numCol = -1;
   header.items.forEach((it, c) => {
     const s = it.str;

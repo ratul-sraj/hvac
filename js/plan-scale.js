@@ -2,9 +2,11 @@ import { DRAWING_SCALES } from './planview.js';
 
 // Scale evidence and the scale selector share drawing state with the coordinator through callbacks.
 export function createPlanScaleTools(ctx) {
-  const { state, el, plan, planScaleDenom, setStatus, loadScaleCalModule, loadAutotraceModule,
-    TRACE_PX_PER_PT, TRACE_THICKNESS, planApplyScale, planTraceOutlines, esc, fmt,
-    getScaleFixUsedDrawing, setScaleFixUsedDrawing } = ctx;
+  const {
+    state, el, plan, planScaleDenom, setStatus, loadScaleCalModule, loadAutotraceModule,
+    TRACE_PX_PER_PT, TRACE_THICKNESS, planApplyScale, planTraceOutlines, esc,
+    getScaleFixUsedDrawing, setScaleFixUsedDrawing
+  } = ctx;
 function planShowScaleFix(info) {
   const box = el.planScaleFix;
   if (!box || !info || !(Number(info.implied) > 0)) return;
@@ -295,9 +297,8 @@ function planAskCustomScale() {
   planApplyCustomScale(n);
 }
 
-/** Which line class(es) the trace used, in words (one class, or a different winner per page). */
-  return { planShowScaleFix, planHideScaleFix, planCalibrateScale, scaleBannerText,
-    planShowScaleConfidence, planOfferScale, isPresetScale, planRenderScaleOptions,
-    planApplyCustomScale, planAskCustomScale, CUSTOM_SCALE_VALUE, CUSTOM_SCALE_MAX,
-    clearScaleFix: () => setScaleFixUsedDrawing(undefined) };
+  return {
+    planShowScaleFix, planHideScaleFix, planCalibrateScale, planShowScaleConfidence,
+    planOfferScale, planRenderScaleOptions, planAskCustomScale, CUSTOM_SCALE_VALUE
+  };
 }

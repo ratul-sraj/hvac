@@ -1,6 +1,6 @@
 import {wireBoundaryPick} from './boundary-pick.js';
-import { areaFromRect, normalizeRect, rectIsUsable, rectToViewBox, viewPointToPdf, roomFromRect, dimsFromRect, round2, isDrawnRoom, rectFromLabel, isPlacedRoom, pdfPointToView, DRAWING_SCALES, DEFAULT_SCALE_DENOM } from './planview.js';
-import { polyAreaM2, ringIsUsable, ringBBox, roundRing } from './polyshape.js';
+import { areaFromRect, dimsFromRect, round2, rectFromLabel, isPlacedRoom, DEFAULT_SCALE_DENOM } from './planview.js';
+import { polyAreaM2 } from './polyshape.js';
 import { createPlanFillTools } from './plan-fill.js';
 import { createPlanShapeTools } from './plan-shape.js';
 import { createPlanScaleTools } from './plan-scale.js';
@@ -754,18 +754,29 @@ function planClearPlaced() {
 const traceTools = createPlanTraceTools({ state, el, plan, setStatus, renderAll, saveSoon,
   planScaleDenom, loadTraceModule, pdfjs, planCalibrateScale: (...a) => planCalibrateScale(...a),
   planShowScaleConfidence: (...a) => planShowScaleConfidence(...a),
-  scaleBannerText: (...a) => scaleBannerText(...a), planShowScaleFix: (...a) => planShowScaleFix(...a),
+  planShowScaleFix: (...a) => planShowScaleFix(...a),
   planHideScaleFix: (...a) => planHideScaleFix(...a), planOfferScale: (...a) => planOfferScale(...a),
   getScaleFixUsedDrawing: () => scaleFixUsedDrawing,
-  setScaleFixUsedDrawing: (v) => { scaleFixUsedDrawing = v; }, fmt, roomById, normalizeRoom,
+  fmt, roomById,
   planApplyScale, planMarkFittings, planSyncFillButton: (...a) => planSyncFillButton(...a),
-  planPlaceAllRooms, passLabel, getPlanSetupGen: () => planSetupGen, rehydratePositions, track,
+  passLabel, getPlanSetupGen: () => planSetupGen, rehydratePositions, track,
   sameDrawingKey, drawingStoreKey });
-const { lineSegmentsForPage, segmentsInBox, ringFor, largestRing, traceReasonBucket, bump,
-  positionedRooms, drawingBytesForTrace, nextFrame, planTraceBusy, placePlanProgress,
-  planProgressShow, planProgressCount, planProgressIndeterminate, planProgressHide,
-  planButtonWorking, yieldToBrowser, planTraceOutlines, TRACE_PX_PER_PT, TRACE_THICKNESS } = traceTools;
+const {
+  lineSegmentsForPage, segmentsInBox, ringFor, drawingBytesForTrace, nextFrame, planTraceBusy,
+  placePlanProgress, planProgressShow, planProgressCount, planProgressIndeterminate,
+  planProgressHide, planButtonWorking, yieldToBrowser, planTraceOutlines, TRACE_PX_PER_PT,
+  TRACE_THICKNESS
+} = traceTools;
 
+/* ---- automatic setup of a freshly opened plan ---------------------------------------------------
+ * A first-time visitor should not have to discover "Place all rooms" and "Trace real outlines": once
+ * a drawing is loaded AND its rooms exist, the app runs those two steps itself — place first, then
+ * trace, then stop. It never runs the area fill (that stays a manual button), never runs before the
+ * rooms exist, and never runs when there is no drawing. A drawing whose rooms already carry geometry
+ * (a re-load, a restored project, or the user's own work) is left exactly as it is, and a drawing is
+ * set up at most once per session. Each step reuses the buttons' own progress bar, busy labels and
+ * yielding; on any failure the run simply stops, the manual buttons stay usable and the bar is hidden
+ * (every step hides it in its own finally). */
 const planAutoSetupDone = new Set();   // drawingId -> automatic setup ran (or was skipped) for it
 // Bumped whenever the drawing goes away: unloaded, cleared, or replaced by a new upload. A run captures
 // it and stops the moment it changes, because an abandoned run must never touch the drawing that replaced
@@ -865,12 +876,14 @@ function planAutoSetupStatus(placed, traced, prior) {
  *  trace — for ANY offered scale, not only the sample's 1:101. */
 const scaleTools = createPlanScaleTools({ state, el, plan, planScaleDenom, setStatus,
   loadScaleCalModule, loadAutotraceModule, TRACE_PX_PER_PT, TRACE_THICKNESS, planApplyScale,
-  planTraceOutlines, esc, fmt, getScaleFixUsedDrawing: () => scaleFixUsedDrawing,
+  planTraceOutlines, esc, getScaleFixUsedDrawing: () => scaleFixUsedDrawing,
   setScaleFixUsedDrawing: (v) => { scaleFixUsedDrawing = v; } });
-const { planShowScaleFix, planHideScaleFix, planCalibrateScale, scaleBannerText,
-  planShowScaleConfidence, planOfferScale, isPresetScale, planRenderScaleOptions,
-  planApplyCustomScale, planAskCustomScale, CUSTOM_SCALE_VALUE, CUSTOM_SCALE_MAX } = scaleTools;
+const {
+  planShowScaleFix, planHideScaleFix, planCalibrateScale, planShowScaleConfidence,
+  planOfferScale, planRenderScaleOptions, planAskCustomScale, CUSTOM_SCALE_VALUE
+} = scaleTools;
 
+/** Which line class(es) the trace used, in words (one class, or a different winner per page). */
 function passLabel(keys) {
   const list = [...(keys || [])];
   const name = (k) => (k === 'all lines' ? 'all the linework' : `the wall-line class "${k}"`);
@@ -919,9 +932,12 @@ const fillTools = createPlanFillTools({ state, el, plan, NON_AC_WORDS, setStatus
   segmentsInBox, TRACE_PX_PER_PT, TRACE_THICKNESS, planProgressCount, yieldToBrowser,
   planProgressHide, passLabel, planCalibrateScale, planShowScaleConfidence,
   applyDetectedScale:n=>{planOfferScale(n); if(el.planScale)el.planScale.value=String(n);planApplyScale(n);} });
-const { roomHasArea, fillableRooms, fillReasonWords, fillReasonSummary, planSyncFillButton,
-  planUndoFill, planApplyFill, planFillSignature, planFillAreas } = fillTools;
+const {
+  roomHasArea, planSyncFillButton, planUndoFill, planFillAreas
+} = fillTools;
 
+/** A level for a room drawn on page N: the levels the parser found, in the order it found them,
+ *  usually correspond to the pages in order. Best effort — the user can retype it in the editor. */
 function planLevelForPage(page) {
   const seen = [];
   for (const r of state.rooms) {
@@ -947,19 +963,24 @@ function planLevelForPage(page) {
 /** True when the user TYPED this room's area himself (areaTyped, set in onTableInput). That figure is
  *  the owner's own measurement: no geometry edit may replace it silently. A path that recomputes an
  *  area checks this FIRST and leaves the room exactly as typed instead. */
-const shapeTools = createPlanShapeTools({ state, plan, roomDenom, roomById, planScaleDenom, setStatus,
-  renderAll, saveSoon, saveNow, normalizeRoom, undoBegin, undoCommit, undoPush, addRooms, newId,
-  el, closeDetail, ensureTableRoom, ensureUndoDeleteButton, $, esc, pickerRooms, roomOptionLabel,
-  openDetail, planHideScaleFix, fmt, drawingBytesForTrace, loadTraceModule, pdfjs, planTraceBusy,
-  planButtonWorking, planProgressShow, planProgressIndeterminate, nextFrame, planProgressCount,
-  planProgressHide, planSync, planRenderGeometry, planLevelForPage, lineSegmentsForPage,
-  segmentsInBox, TRACE_PX_PER_PT, TRACE_THICKNESS, ringFor, passLabel, planSetMode, planSelectRoom,
-  NON_AC_WORDS });
-const { areaIsTyped, isDrawnPolyRoom, roomHasShape, shapeRing, shapePage, setRoomRing,
-  drawnPolyArea, ringAreaIfUsable, planConvertRectToPoly, planFitShapeToWalls, planDrawShape,
-  planShowShapeChooser, planHideShapeChooser, planCommitShape, planDetachShape, planMoveShapeTo,
-  planDrawRoom, planCreateShapeRoom } = shapeTools;
+const shapeTools = createPlanShapeTools({
+  state, plan, roomDenom, roomById, planScaleDenom, setStatus, renderAll, saveSoon, saveNow,
+  normalizeRoom, undoPush, addRooms, newId, el, closeDetail, esc, pickerRooms, roomOptionLabel,
+  openDetail, fmt, drawingBytesForTrace, loadTraceModule, pdfjs, planSync, planRenderGeometry,
+  planLevelForPage, lineSegmentsForPage, TRACE_PX_PER_PT, TRACE_THICKNESS, ringFor, passLabel,
+  planSetMode, planSelectRoom, NON_AC_WORDS
+});
+const {
+  areaIsTyped, isDrawnPolyRoom, roomHasShape, setRoomRing, ringAreaIfUsable,
+  planConvertRectToPoly, planFitShapeToWalls, planDrawShape, planShowShapeChooser,
+  planCommitShape, planDetachShape, planMoveShapeTo, planDrawRoom
+} = shapeTools;
 
+/** The drawing scale is the one input the whole panel depends on, so changing it re-measures every
+ *  room that was drawn (their areas are derived from the rectangle, not typed). PLACED rooms are
+ *  deliberately skipped: their box was computed BACK from the room's own area, so their area is the
+ *  input, not the output — re-measuring them from the box at a new scale would silently change the
+ *  load. Only hand-drawn rooms (a real traced boundary) own their area through their rectangle. */
 function planApplyScale(denom) {
   const n = Number(denom) || DEFAULT_SCALE_DENOM;
   state.project.planScale = n;
@@ -1402,8 +1423,13 @@ async function openPlan(bytes, opts) {
   const planDebugSnapshot = () => ({ gen: planSetupGen, running: planAutoSetupRunning });
   const hasPendingShape = () => !!shapeTools.pendingShape;
   const invalidatePlanSetup = () => ++planSetupGen;
-  return { sameDrawingKey, ensurePlanModules, planScaleDenom, planRoomAreaText, planHintText, planSync, planRenderGeometry, drawingIdentity, polyIsStale, rectIsStale, staleShapeRooms, ensureStaleShapesButton, updateStaleShapesButton, planAnnounceStaleShapes, removeStaleShapes, planSelectRoom, scrollRowIntoView, flashTableRow, roomDenom, roomById, undoBegin, undoCommit, undoPush, undoPlanEdit, planRoomMoved, planRoomMoveEnd, planDeleteRoom, planPlaceAllRooms, planClearPlaced, lineSegmentsForPage, segmentsInBox, ringFor, largestRing, traceReasonBucket, bump, positionedRooms, drawingBytesForTrace, nextFrame, planTraceBusy, placePlanProgress, planProgressShow, planProgressCount, planProgressIndeterminate, planProgressHide, planButtonWorking, yieldToBrowser, planTraceOutlines, roomsHavePlanGeometry, maybeAutoSetupPlan, planAutoSetup, planAutoSetupStatus, planShowScaleFix, planHideScaleFix, planCalibrateScale, scaleBannerText, planShowScaleConfidence, planOfferScale, isPresetScale, planRenderScaleOptions, planApplyCustomScale, planAskCustomScale, passLabel, planTraceClear, roomHasArea, fillableRooms, fillReasonWords, fillReasonSummary, planSyncFillButton, planUndoFill, planApplyFill, planFillSignature, planFillAreas, planLevelForPage, areaIsTyped, isDrawnPolyRoom, roomHasShape, shapeRing, shapePage, setRoomRing, drawnPolyArea, ringAreaIfUsable, planConvertRectToPoly, planFitShapeToWalls, planDrawShape, planShowShapeChooser, planHideShapeChooser, planCommitShape, planDetachShape, planMoveShapeTo, planDrawRoom, planCreateShapeRoom, planApplyScale, storeDrawing, restoreDrawing, unloadPlan, normalizeRoomName, rehydratePositions, planGoTo, planZoomBy, planFitWidth, planSetMode, reserveTotalsBar, planWire, openPlan, plan, scaleFixUsedDrawing, DRAWING_ID_SAMPLE, btnStaleShapes, rowFlashTimer, undoStack, UNDO_DEPTH, pendingUndo, cloneRooms, TRACE_PX_PER_PT, TRACE_THICKNESS, yieldChannel: traceTools.yieldChannel, get yieldResolvers() { return traceTools.yieldResolvers; }, planAutoSetupDone, planSetupGen, planAutoSetupRunning, CUSTOM_SCALE_VALUE, CUSTOM_SCALE_MAX, FILL_REASON_WORDS: fillTools.FILL_REASON_WORDS, get lastFill() { return fillTools.lastFill; }, get pendingShape() { return shapeTools.pendingShape; }, FIT_BUBBLE_M: shapeTools.FIT_BUBBLE_M, FIT_PRUNE_M: shapeTools.FIT_PRUNE_M, zoomBusy, zoomFactor, planDebugSnapshot, hasPendingShape, invalidatePlanSetup };
+  return {
+    drawingIdentity, scrollRowIntoView, flashTableRow, planPlaceAllRooms, planClearPlaced,
+    drawingBytesForTrace, placePlanProgress, planTraceOutlines, roomsHavePlanGeometry,
+    maybeAutoSetupPlan, planAutoSetup, planRenderScaleOptions, planTraceClear, roomHasArea,
+    planSyncFillButton, planUndoFill, planFillAreas, areaIsTyped, roomHasShape,
+    planFitShapeToWalls, planDrawShape, planShowShapeChooser, planCommitShape, planDetachShape,
+    planMoveShapeTo, restoreDrawing, unloadPlan, planGoTo, planFitWidth, reserveTotalsBar,
+    openPlan, plan, planAutoSetupDone, planDebugSnapshot, hasPendingShape, invalidatePlanSetup
+  };
 }
-
-
-

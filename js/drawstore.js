@@ -65,11 +65,6 @@ function tx(db, mode, fn) {
   });
 }
 
-/** True when this browser can keep a drawing for next time. */
-export function isSupported() {
-  return supported();
-}
-
 /**
  * Save the drawing for the next visit.
  * @param {{name?: string, bytes: ArrayBuffer|Uint8Array, page?: number}} rec

@@ -34,12 +34,14 @@ async function traceCandidate(trace, input, progress) {
 
 // Area filling owns its undo snapshot and accepts live app callbacks from the plan coordinator.
 export function createPlanFillTools(ctx) {
-  const { state, el, plan, NON_AC_WORDS, setStatus, renderAll, saveNow, saveSoon, track,
-    roomById, planRenderGeometry, planTraceBusy, planButtonWorking, planSyncFillButton: _unused,
-    rehydratePositions, planScaleDenom, loadTraceModule, loadAutotraceModule, planMarkFittings,
-    planProgressShow, planProgressIndeterminate, nextFrame, drawingBytesForTrace, pdfjs,
-    lineSegmentsForPage, segmentsInBox, TRACE_PX_PER_PT, TRACE_THICKNESS,
-    planProgressCount, planProgressHide, passLabel } = ctx;
+  const {
+    state, el, plan, NON_AC_WORDS, setStatus, renderAll, saveNow, saveSoon, track, roomById,
+    planRenderGeometry, planTraceBusy, planButtonWorking, rehydratePositions, planScaleDenom,
+    loadTraceModule, loadAutotraceModule, planMarkFittings, planProgressShow,
+    planProgressIndeterminate, nextFrame, drawingBytesForTrace, pdfjs, lineSegmentsForPage,
+    segmentsInBox, TRACE_PX_PER_PT, TRACE_THICKNESS, planProgressCount, planProgressHide,
+    passLabel
+  } = ctx;
 function roomHasArea(r) {
   return Number.isFinite(Number(r && r.area)) && Number(r.area) > 0;
 }
@@ -533,10 +535,8 @@ async function planFillAreas(opts) {
   }
 }
 
-/** A level for a room drawn on page N: the levels the parser found, in the order it found them,
- *  usually correspond to the pages in order. Best effort — the user can retype it in the editor. */
-  return { roomHasArea, fillableRooms, FILL_REASON_WORDS, fillReasonWords, fillReasonSummary, planSyncFillButton,
-    planUndoFill, planApplyFill, planFillSignature, planFillAreas,
-    get lastFill() { return lastFill; },
-    clearUndo: () => { lastFill = null; } };
+  return {
+    roomHasArea, planSyncFillButton, planUndoFill, planFillAreas,
+    clearUndo: () => { lastFill = null; }
+  };
 }

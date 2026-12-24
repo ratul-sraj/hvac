@@ -178,28 +178,6 @@ export function objectScaleEstimate(curves) {
 // E4 — paper sanity (rejection only)
 // ---------------------------------------------------------------------------------------------
 
-/** A few standard sheet sizes (points), rotation-agnostic (short x long). */
-const PAPERS = [
-  { name: "A4", s: 595, l: 842 }, { name: "A3", s: 842, l: 1191 },
-  { name: "A2", s: 1191, l: 1684 }, { name: "A1", s: 1684, l: 2384 },
-  { name: "A0", s: 2384, l: 3370 },
-  { name: "ANSI D", s: 1728, l: 2448 }, { name: "ANSI E", s: 2448, l: 3168 },
-  { name: "ANSI C", s: 1224, l: 1584 }, { name: "ANSI B", s: 792, l: 1224 },
-];
-
-/** Which standard paper is this MediaBox? Nearest by short/long side, within 3%. */
-export function paperKind(box) {
-  if (!box) return null;
-  const a = Math.abs(box.x1 - box.x0), b = Math.abs(box.y1 - box.y0);
-  const s = Math.min(a, b), l = Math.max(a, b);
-  let best = null, bestErr = Infinity;
-  for (const p of PAPERS) {
-    const err = Math.abs(s - p.s) / p.s + Math.abs(l - p.l) / p.l;
-    if (err < bestErr) { bestErr = err; best = p; }
-  }
-  return bestErr <= 0.06 ? best.name : null;
-}
-
 /** E4: is a denominator physically sane for this page? (footprint = page extent x N, 5-300 m) */
 export function paperSanity(box, denom) {
   if (!box || !(denom > 0)) return { ok: false, footprintM: null };
