@@ -2,15 +2,9 @@
 //   cd D:/webhvac && node tests/run.mjs
 // Prints PASS/FAIL per test and exits 1 on the first failing run.
 //
-// Two tiers, so that `npm test` can actually pass on a GitHub ubuntu runner without shrinking
-// local (Windows) coverage:
-//   1. PURE-NODE suites — need nothing but node + the installed deps. They always run; this is the
-//      set the CI gate covers.
-//   2. BROWSER/SERVER suites — need the Windows Edge install AND the app already served on
-//      http://127.0.0.1:3000 (they never start a server). They run when both are present and
-//      SKIP LOUDLY, by name, when they are not — never silently pass. On ubuntu none of this
-//      exists, so they skip there; on the dev machine they still run, so coverage does not shrink.
-//      (`npm run test:browser` runs tests/browser-check.mjs, the big manual browser suite.)
+// Node suites always run. The saved-project suite starts its own local server
+// when Edge is installed. Windows CI runs npm run test:edge directly so a
+// missing browser fails that job. test:browser is the separate manual suite.
 import { writeSample } from "./make-sample.mjs";
 import { writeSamplePlan } from "../tools/make-sample-plan.mjs";
 import { spawnSync } from "node:child_process";
@@ -112,48 +106,22 @@ for (const [label, file] of STANDALONE_NODE) {
 }
 
 // ---------------------------------------------------------------- browser/server tier
-// tests/test-rehydrate.mjs drives the installed Edge against the app served on :3000. Both needs
-// are probed first; a missing one SKIPs loudly with the reason, so this file can never turn a
-// missing browser into a silent pass (and CI, which has neither, can still go green on tier 1).
-const EDGE = process.env.LOADLENS_EDGE || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
-const APP_URL = process.env.LOADLENS_APP_URL || "http://127.0.0.1:3000/app.html";
-const BROWSER_SUITES = [["saved projects", "tests/test-rehydrate.mjs"]];
-
-async function serverUp(url, ms = 2500) {
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(ms), redirect: "manual" });
-    return res.status > 0;
-  } catch {
-    return false;
+const edge = process.env.LOADLENS_EDGE || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+const label = "saved projects";
+if (!only || label.includes(only)) {
+  if (process.env.LOADLENS_EDGE || fs.existsSync(edge)) {
+    runStandalone(label, "tests/test-rehydrate.mjs");
+  } else {
+    skipped.push(label);
+    console.log("  SKIP  saved projects — set LOADLENS_EDGE to the Edge executable or run in Windows CI.");
   }
-}
-
-const edgeHere = fs.existsSync(EDGE);
-const appHere = edgeHere ? await serverUp(APP_URL) : false;
-
-for (const [label, file] of BROWSER_SUITES) {
-  if (only && !label.includes(only)) continue;
-  console.log(`\n${label}`);
-  const missing = [];
-  if (!edgeHere) missing.push(`Windows Edge is not installed at ${EDGE}`);
-  if (!appHere) missing.push(`the app is not being served on ${APP_URL}`);
-  if (missing.length) {
-    skipped.push(`${label} :: ${file}`);
-    console.log(
-      `  SKIP  ${file}  — ${missing.join("; ")}.\n` +
-        `        This browser suite only runs on the dev machine (start it with: node server.js).\n` +
-        `        A GitHub ubuntu runner has neither, so it is skipped there by design — not a failure.`
-    );
-    continue;
-  }
-  runStandalone(label, file);
 }
 
 const total = pass + failures.length;
 console.log(
   `\n${pass}/${total} tests passed` +
     (skipped.length
-      ? `, ${skipped.length} skipped (browser/server suite; needs Windows Edge + the app on :3000)`
+      ? `, ${skipped.length} skipped (saved projects requires Edge)`
       : "")
 );
 if (failures.length) {

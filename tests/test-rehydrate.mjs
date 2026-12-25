@@ -2,14 +2,14 @@
 // re-reading the drawing the browser already keeps, when "Place all rooms on the plan" is clicked —
 // without changing the load and without touching any other room field.
 //
-//   cd D:/webhvac && node tests/test-rehydrate.mjs [url]
-// Needs the app served (default http://127.0.0.1:3000/app.html) and the Edge install, like
-// tests/browser-check.mjs. It never starts a server.
+// npm run test:edge starts a disposable local server unless given a URL.
 import puppeteer from "puppeteer-core";
+import { fileURLToPath } from "node:url";
+import { startServer, closeServer } from "../server.js";
 
-const URL_ = process.argv[2] || "http://127.0.0.1:3000/app.html";
-const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
-const SAMPLE = "D:/webhvac/tests/samples/sample-plan.pdf";
+const target = process.argv[2] || process.env.LOADLENS_APP_URL;
+const EDGE = process.env.LOADLENS_EDGE || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+const SAMPLE = fileURLToPath(new URL("./samples/sample-plan.pdf", import.meta.url));
 const EXPECTED_ROOMS = 159;
 const KEY = "webhvac.state.v1";
 const KEEP = ["id", "name", "area", "length", "width", "type", "include", "page", "level"];
@@ -23,14 +23,12 @@ const ok = (label, good, detail = "") => {
 const browser = await puppeteer.launch({
   executablePath: EDGE,
   headless: "new",
-  args: ["--no-sandbox", "--disable-gpu", "--window-size=1400,1000"],
+  args: [...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "--disable-gpu", "--window-size=1400,1000"],
   protocolTimeout: 180000,
 });
-const page = await browser.newPage();
-await page.setViewport({ width: 1400, height: 1000 });
-
-const waitRows = (n) => page.waitForFunction(
-  (m) => document.querySelectorAll("#roomsBody tr").length >= m, { timeout: 120000 }, n);
+let local, page;
+const waitRooms = (n) => page.waitForFunction(
+  (m) => window.webhvac?.state.rooms.length >= m, { timeout: 120000 }, n);
 const readState = () => page.evaluate(() => {
   const rooms = window.webhvac.state.rooms;
   return {
@@ -57,12 +55,18 @@ const clearStorage = () => page.evaluate(() => new Promise((resolve) => {
 const upload = async () => {
   const input = await page.$("#fileInput");
   await input.uploadFile(SAMPLE);
-  await waitRows(20);
+  await waitRooms(EXPECTED_ROOMS);
   await new Promise((r) => setTimeout(r, 900));
 };
 
+
 try {
-  await page.goto(URL_, { waitUntil: "networkidle2", timeout: 60000 });
+  if (!target) local = await startServer({host:"127.0.0.1", port:0});
+  const appUrl = target || `http://127.0.0.1:${local.port}/app.html`;
+  page = await browser.newPage();
+  await page.setViewport({ width: 1400, height: 1000 });
+
+  await page.goto(appUrl, { waitUntil: "networkidle2", timeout: 60000 });
   await clearStorage();
   await page.reload({ waitUntil: "networkidle2" });
   await upload();
@@ -87,7 +91,7 @@ try {
   await page.waitForFunction((k) => !/"at"/.test(localStorage.getItem(k) || ""), { timeout: 5000 }, KEY);
 
   await page.reload({ waitUntil: "networkidle2" });
-  await waitRows(20);
+  await waitRooms(EXPECTED_ROOMS);
   const restored = await readState();
   ok("reload restores the rooms with NO positions",
     restored.total === EXPECTED_ROOMS && restored.withAt === 0, `withAt=${restored.withAt}`);
@@ -131,6 +135,7 @@ try {
   ok("test completed without throwing", false, (err && err.message) || String(err));
 } finally {
   await browser.close();
+  await closeServer(local?.server);
 }
 
 console.log(`\n${pass}/${pass + fail} rehydrate checks passed`);

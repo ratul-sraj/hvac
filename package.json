@@ -9,6 +9,7 @@
     "dev": "node --watch server.js",
     "test": "node tests/run.mjs",
     "test:api": "node tests/api-test.mjs",
+    "test:edge": "node tests/test-rehydrate.mjs",
     "test:browser": "node tests/browser-check.mjs",
     "build:lambda": "node tools/build-lambda.mjs",
     "test:lambda": "node tests/test-lambda.mjs",
