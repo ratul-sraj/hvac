@@ -247,3 +247,30 @@ for(const transpose of [false,true])for(const tip of [185,135]){
   if(tip===185)assert.ok(spaces.some(r=>Math.abs(r.areaPt2/185**2-1)<.03));
 }
 console.log('PASS offset door jambs and open connections in both orientations');
+
+// A corner of the smaller chamber is interrupted at a perpendicular jamb.
+// A wider passage must stay connected even when the two spaces are compact.
+for(const transpose of [false,true])for(const gap of [3,6,12,40]){
+  image.data.fill(255);
+  function wall(x0,y0,x1,y1){
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+      const i=4*(transpose?x*w+y:y*w+x);
+      image.data.fill(0,i,i+3);
+    }
+  }
+  wall(100,60,340,67);
+  wall(333,60,340,240);
+  wall(100,60,107,240-gap);
+  wall(100,240+gap,107,320);
+  wall(100,313,215,320);
+  wall(208,240,215,320);
+  wall(107+gap,233,340,240);
+  const rooms=detectEnclosures(image,box,trace,{bridgeDoors:true,angle:0});
+  assert.equal(rooms.length,gap<=6?2:1);
+  if(gap<=6){
+    const [small,large]=rooms.map(r=>r.areaPt2).sort((a,b)=>a-b);
+    assert.ok(Math.abs(small/(101*73)-1)<.01);
+    assert.ok(Math.abs(large/(226*166)-1)<.01);
+  }
+}
+console.log('PASS broken jamb corners and wider passages in both orientations');

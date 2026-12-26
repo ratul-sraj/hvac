@@ -17,19 +17,21 @@ export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.
   }
   if(penDoors)return traceRooms(penWalls(paper,w,h,short));
   const repairs=recoverThin ? [] : null;
-  const walls=faint ? penMask(paper,w,h,short*bridge) : solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,bridgeDoors);
-  const original=traceRooms();
+  const {walls,weight}=faint ? {walls:penMask(paper,w,h,short*bridge)} :
+    solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,bridgeDoors);
+  const original=traceRooms(walls,weight);
   // Preserve the thin-pen fallback on sparse pages.
   if(!repairs?.length || original.length<4)return original;
   // Retain new walls only if they enclose substantial previously missing
   // floor space. A split of an existing room alone is weak evidence.
   for(const [start,end,step] of repairs)for(let i=start;i<end;i+=step)walls[i]=1;
-  const repaired=traceRooms();
+  const repaired=traceRooms(walls,weight);
   const area=rooms=>rooms.reduce((sum,r)=>sum+r.areaPt2,0);
   return repaired.length>original.length &&
     area(repaired)>area(original)+.02*(box.x1-box.x0)*(box.y1-box.y0) ? repaired : original;
 
-  function traceRooms(mask=walls){
+  function traceRooms(mask,weight){
+    let closed,visited;
     const seen=new Uint8Array(size),rooms=[];
     const scale=w/(box.x1-box.x0);
     for(let i=0;i<size;i++){
@@ -39,17 +41,52 @@ export function enclosedSpaces(image,box,trace,{threshold=135,erosion=1,bridge=.
       if(x0===0||y0===0||x1>=w-1||y1>=h-1||region.areaPx<size*(faint ? .004 : .0022)||
          region.areaPx>size*.62||Math.min(x1-x0,y1-y0)<short*.03||
          region.areaPx<.33*(x1-x0)*(y1-y0))continue;
+      // Only reconsider indented interiors in the wall-weight doorway pass.
+      if(weight && region.areaPx<.85*(x1-x0+1)*(y1-y0+1)){
+        const pieces=splitAtJamb(region);
+        if(pieces){rooms.push(...pieces);continue}
+      }
+      const room=outline(region);
+      if(room)rooms.push(room);
+    }
+    return rooms;
+
+    // A diagonal crack where a jamb meets a return can connect two rooms.
+    // Seal roughly one wall thickness on a scratch grid. Closing only adds
+    // wall pixels, so the resulting components stay inside the original.
+    function splitAtJamb(region){
+      closed??=trace.morphClose(mask,w,h,weight*.6);
+      visited??=new Uint8Array(size);
+      const parts=[];
+      let covered=0;
+      for(const p of region.cells){
+        if(closed[p]||visited[p])continue;
+        const part=trace.regionAt(closed,w,h,p%w,Math.floor(p/w),{seen:visited});
+        const {x0,x1,y0,y1}=part.bbox;
+        const dx=x1-x0+1,dy=y1-y0+1;
+        // Reject narrow passages, tiny recesses and irregular residuals.
+        if(Math.min(dx,dy)<Math.max(3.5*weight,.45*Math.max(dx,dy)) ||
+           part.areaPx<Math.max(.004*size,.1*region.areaPx,.8*dx*dy))continue;
+        covered+=part.areaPx;
+        parts.push(part);
+      }
+      // Preserve the original unless all substantial parts trace successfully.
+      if(parts.length<2||covered<.96*region.areaPx)return null;
+      const pieces=parts.map(outline);
+      return pieces.every(Boolean)?pieces:null;
+    }
+
+    function outline(region){
       const rings=trace.outlineFromRegion(region,w,box,scale,{simplifyTolPt:1.4/scale});
       const ring=rings.sort((a,b)=>trace.polygonAreaPt2(b)-trace.polygonAreaPt2(a))[0];
-      if(!ring||ring.length<3)continue;
+      if(!ring||ring.length<3)return null;
       const areaPt2=trace.polygonAreaPt2(ring);
-      if(areaPt2*scale*scale>region.areaPx*1.12)continue;
+      if(areaPt2*scale*scale>region.areaPx*1.12)return null;
       const cx=box.x0+w/(2*scale),cy=box.y0+h/(2*scale);
       const mapped=ring.map(({x,y})=>({x:cx+c*(x-cx)+s*(y-cy),y:cy+c*(y-cy)-s*(x-cx)}));
       if(mapped.every(p=>p.x>=box.x0&&p.y>=box.y0&&p.x<=box.x1&&p.y<=box.y1))
-        rooms.push({rings:[mapped],areaPt2});
+        return {rings:[mapped],areaPt2};
     }
-    return rooms;
   }
 }
 // Score how strongly sampled ink lines up along rows and columns. Sample
@@ -308,7 +345,7 @@ function solidMask(paper,w,h,short,bridge,erosion,trace,repairs,restoreStrokes,b
     }
   }
   if(restoreStrokes&&!weight)restoreRuns(paper,free,walls,w,h,short);
-  return walls;
+  return {walls,weight};
 }
 
 function restoreRuns(paper,free,walls,w,h,short){

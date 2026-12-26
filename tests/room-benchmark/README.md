@@ -36,3 +36,9 @@ to check alternate.csv. Only the door-marker parity changes. Openings wider than
 always have markers. Compare odd baseline plus even alternate rows (all markers) with
 even baseline plus odd alternate rows (gaps). Each group contains the same 89 layouts.
 The two renderings are paired measurements and must never be counted as 178 independent plans.
+
+The first doorway repair revision changed only gap cases 1192 and 1276.
+It recovered three and one additional matches respectively, removed one
+possible merge on 1276 and left the extra proposal count unchanged.
+All 89 alternate rows stayed identical. The original CSV is available at
+commit 1abe86e for comparison.
