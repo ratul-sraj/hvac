@@ -1,0 +1,35 @@
+name: Room boundary benchmark
+on:
+  push:
+    branches: [codex/loadlens-development, main]
+    paths: ['js/**', 'tests/room-benchmark/**', 'tools/room-score.mjs', 'package-lock.json', '.github/workflows/room-benchmark.yml']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boundaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: node tests/room-benchmark/scorer.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.3.5 scipy==1.17.0 pillow==13.0.0
+      - uses: actions/checkout@v4
+        with:
+          repository: art-programmer/FloorplanTransformation
+          ref: 929e7a309e300fbf1d8c77fb2277e5744cdca43e
+          path: .cache/source
+          sparse-checkout: data/floorplan_representation
+          persist-credentials: false
+      - run: python tests/room-benchmark/render.py .cache/source .cache/layouts
+      - run: node tests/room-benchmark/run.mjs .cache/layouts
