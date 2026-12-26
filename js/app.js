@@ -1567,7 +1567,7 @@ const {
   planSyncFillButton, planUndoFill, planFillAreas, areaIsTyped, roomHasShape,
   planFitShapeToWalls, planDrawShape, planShowShapeChooser, planCommitShape, planDetachShape,
   planMoveShapeTo, restoreDrawing, unloadPlan, planGoTo, planFitWidth, reserveTotalsBar,
-  openPlan, plan, planAutoSetupDone, planDebugSnapshot, hasPendingShape, invalidatePlanSetup
+  openPlan, plan, planAutoSetupDone, planDebugSnapshot, hasPendingShape, invalidatePlanSetup, clearFillUndo
 } = planTools;
 
 const table = createTableModule({ state, el, fmtArea, unitsSys, areaUnit, esc, roomHasShape, areaSourceOf,
@@ -1955,5 +1955,5 @@ window.webhvac = {
   toCsv, calcRoom, normalizeRoom, planMoveShapeTo, planDetachShape, planPlaceAllRooms, planClearPlaced, planTraceOutlines, planTraceClear, planFillAreas, planUndoFill, plan, planDrawShape, planCommitShape, planShowShapeChooser, setUnits, detectUnits: (...a) => detectUnits(...a), planAutoSetup, maybeAutoSetupPlan, roomsHavePlanGeometry, planAutoSetupDone };
 
 import {studio} from './studio.js';
-if(!new URLSearchParams(location.search).has('classic'))studio({track,markExported:()=>{exportedThisLoad=true},state,plan,currentCalc,renderAll,saveNow,saveSoon,syncProjectInputs,openDetail,closeDetail,clearDeleteUndo,handleFiles,basisGate,download,safeName,unloadPlan,openPlan,drawingIdentity,drawingBytesForTrace,planFitWidth,planRevealRoom,renderTable,ensureTableRoom,addRooms,stopImport,restored:hadStoredProject,homeDemo:HOME_DEMO,
+if(!new URLSearchParams(location.search).has('classic'))studio({clearFillUndo,newId,hasPendingShape,track,markExported:()=>{exportedThisLoad=true},state,plan,currentCalc,renderAll,saveNow,saveSoon,syncProjectInputs,openDetail,closeDetail,clearDeleteUndo,handleFiles,basisGate,download,safeName,unloadPlan,openPlan,drawingIdentity,drawingBytesForTrace,planFitWidth,planRevealRoom,renderTable,ensureTableRoom,addRooms,stopImport,restored:hadStoredProject,homeDemo:HOME_DEMO,
   confirmed:p=>basisStats(savedBasis(p,basisClimate(p),{perType:BASIS_PER_TYPE})).complete});

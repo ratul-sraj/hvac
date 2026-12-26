@@ -170,6 +170,7 @@ export function wireBoundaryPick(api){
     pick.textContent='Pick room boundary';pick.setAttribute('aria-pressed','false');
     note.textContent=message;
   }
+  pick.id='pickRoomBoundary';
   scanPage.id='findPageRooms';
   pick.onclick=()=>{
     if(active)return cancel();

@@ -844,6 +844,7 @@ async function planAutoSetup() {
   } finally {
     state.ui.autoSetupBusy = false;
     planAutoSetupRunning = false;
+    window.dispatchEvent(new Event('ll-render'));
     // A drawing that arrived WHILE this run was in flight had its own setup refused entry by the guard
     // above, and nothing else would ever ask again. Ask now that the way is clear: this is the other
     // half of "the automation only runs once".
@@ -1430,6 +1431,6 @@ async function openPlan(bytes, opts) {
     planSyncFillButton, planUndoFill, planFillAreas, areaIsTyped, roomHasShape,
     planFitShapeToWalls, planDrawShape, planShowShapeChooser, planCommitShape, planDetachShape,
     planMoveShapeTo, restoreDrawing, unloadPlan, planGoTo, planFitWidth, reserveTotalsBar,
-    openPlan, plan, planAutoSetupDone, planDebugSnapshot, hasPendingShape, invalidatePlanSetup
+    openPlan, plan, planAutoSetupDone, planDebugSnapshot, hasPendingShape, invalidatePlanSetup, clearFillUndo:fillTools.clearUndo
   };
 }

@@ -371,3 +371,38 @@
     font-size: 16px;
   }
 }
+
+/* Drawing review keeps the PDF and the editable overlay in the same viewport. */
+#boundaryReview{width:min(1080px,96vw);max-width:96vw;max-height:94dvh;border:0;border-radius:18px;padding:clamp(14px,2vw,24px);color:#142e40;background:white;box-sizing:border-box;overflow:auto}
+#boundaryReview::backdrop{background:#09283988}
+#boundaryReview header,.br-key,.br-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#boundaryReview header{justify-content:space-between;margin-bottom:12px}
+#boundaryReview h2,#boundaryReview p{margin:0}
+#boundaryReview h2{font-size:1.15rem}
+#boundaryReview button,#boundaryReview select{padding:10px 13px;min-height:42px;border:1px solid #bccdd6;border-radius:9px;background:white;color:#19394a;font:inherit;font-weight:600;cursor:pointer}
+#boundaryReview button:disabled{opacity:.5;cursor:default}
+#boundaryReview button[aria-pressed=true],#boundaryReview #brApply{background:#006e66;border-color:#006e66;color:white}
+#boundaryReview button:hover:not(:disabled){border-color:#007168;box-shadow:0 0 0 1px #007168}
+.br-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;font-size:14px;line-height:1.45}
+.br-key{margin:0 0 10px;gap:6px 15px;font-size:13px}
+.br-key span:before{content:"";display:inline-block;background:var(--key);width:10px;height:10px;border-radius:50%;margin-right:5px}
+.br-map{overflow:hidden;position:relative;width:fit-content;margin:0 auto 10px;max-width:100%;outline:1px solid #d5e2e7}
+.br-map canvas{display:block;max-width:100%;max-height:60dvh;width:auto;height:auto}
+.br-map svg{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.br-map svg.moving{touch-action:none}
+.br-map polygon{fill-opacity:.32;vector-effect:non-scaling-stroke}
+.br-map [data-edge]{cursor:grab}
+.br-map [data-index]{cursor:pointer}
+.br-side{display:flex;flex-direction:column;gap:12px;min-width:0;background:#f2f7fa;border-radius:12px;padding:16px;overflow-wrap:anywhere}
+.br-side select{display:block;width:100%;margin-top:5px}
+.br-side small,#brHelp{color:#425e70}
+#brPreview:empty{display:none}
+#brPreview{padding:12px;background:white;border-left:3px solid #007168}
+@media(max-width:760px){
+  .br-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+  .br-map canvas{max-height:36dvh}
+  .br-side{padding:12px;gap:10px}
+  #boundaryReview select{font-size:16px}
+}
+.br-map :is(canvas,svg){transform-origin:0 0}
+#boundaryReview #brZoom{margin-top:8px}

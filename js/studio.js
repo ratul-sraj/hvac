@@ -1,3 +1,4 @@
+import {openRoomReview} from './room-review.js';
 import {teamReview} from './team-review.js';
 import {linkDraft,noteChanges} from './studio-share.js';
 import {checkReferences} from './studio-validation.js';
@@ -247,7 +248,7 @@ export function studio(api){
     prevCount=n;
   }
   function restore(data){
-    closeDetail();api.clearDeleteUndo();
+    closeDetail();api.clearDeleteUndo();api.clearFillUndo();
     s.project={...DEFAULT_PROJECT,...data.project};s.rooms=structuredClone(data.rooms);s.warnings=[];
     s.ui.q='';s.ui.level='all';$('#filterName').value='';
     syncProjectInputs();renderAll();saveNow();paint();
@@ -339,6 +340,7 @@ export function studio(api){
     if(id==='example'&&!s.rooms.length){restore({rooms:office(),project:{...s.project,name:'Harbour House · Office sample'}});go('overview')}
     if(id==='more'){limit+=60;paint()}
     if(id==='next'){if(next()&&innerWidth<=950)showInspector()}
+    if(id==='boundaries')openRoomReview(api,{remember,tell,edit:i=>{pick=i;edit()}});
     if(id==='color'){mode=mode==='heat'?'review':'heat';paint()}
     if(id==='focus'){if(view!=='plan')go('plan');root.classList.toggle('focus-plan');requestAnimationFrame(api.planFitWidth)}
     if(id==='edit')edit();
@@ -374,7 +376,7 @@ export function studio(api){
   });
   $('#welcome').ondragover=e=>e.preventDefault();
   $('#welcome').ondrop=e=>{e.preventDefault();go('import');api.handleFiles(e.dataTransfer.files)};
-  $('#planHead').insertAdjacentHTML('afterend',`<div class="line">${button('focus','Expand / restore','expand')}${button('color','Load / review colors')}</div>`);
+  $('#planHead').insertAdjacentHTML('afterend',`<div class="line">${button('boundaries','Review boundaries','plan','primary')}${button('focus','Expand / restore','expand')}${button('color','Load / review colors')}</div>`);
   let heatFrame;
   window.addEventListener('ll-overlay',()=>{
     if(view==='plan'&&!heatFrame)heatFrame=requestAnimationFrame(()=>{

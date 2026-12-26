@@ -78,6 +78,7 @@ const STANDALONE_NODE = [
   ["room outlines", "tests/test-trace.mjs"],
   ["diagnostic privacy", "tests/diagnostic-privacy.mjs"],
   ["page scan", "tests/test-enclosures.mjs"],
+  ["room corrections", "tests/test-room-corrections.mjs"],
   ["room benchmark scoring", "tests/room-benchmark/scorer.mjs"],
   ["room recovery", "tests/test-room-recovery.mjs"],
   ["input guards", "tests/test-input-guards.mjs"],

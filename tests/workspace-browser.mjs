@@ -96,6 +96,10 @@ try{
   await marketing.close();
   console.log('PASS keyboard navigation');
   const pdf=await isolated.newPage();
+  let tracedInWorker=false;
+  pdf.on('workercreated',worker=>{
+    if(worker.url().endsWith('/room-trace-worker.js'))tracedInWorker=true;
+  });
   pdf.on('pageerror',e=>errors.push(e.message));
   await pdf.evaluateOnNewDocument(()=>{
     if(window!==top)return;
@@ -122,6 +126,41 @@ try{
   await pdf.click('#rail [data-do=plan]');
   await pdf.waitForSelector('#planView canvas',{visible:true});
   await pdf.screenshot({path:screenshots+'/drawing.png'});
+  assert.ok(tracedInWorker,'Expected the sample to run the background tracer');
+  // Seed a controlled boundary on the disposable sheet, then use the actual UI.
+  for(const width of [1366,390]){
+    await pdf.setViewport({width,height:850});
+    await pdf.evaluate(()=>{
+      const h=window.webhvac,v=h.plan.viewer.getViewport();
+      const poly=[[.2,.2],[.8,.2],[.8,.8],[.2,.8]].map(([u,vv])=>{
+        const [x,y]=v.convertToPdfPoint(u*v.width,vv*v.height);
+        return {x,y};
+      });
+      h.state.rooms=[{id:'controlled',name:'Test office',area:80,source:'drawn',
+        poly,polyPage:h.plan.page,polyDrawing:h.plan.drawingId,include:true}];
+      h.renderAll();
+    });
+    const openReview=async()=>{
+      await pdf.click('[data-do=boundaries]');
+      await pdf.waitForSelector('#boundaryReview[open]',{visible:true});
+    };
+    await openReview();
+    await pdf.click('#brSplit');
+    const map=await (await pdf.$('#boundaryReview svg')).boundingBox();
+    for(const y of [.35,.65])await pdf.mouse.click(map.x+map.width/2,map.y+map.height*y);
+    assert.equal(await pdf.$eval('#brApply',el=>el.disabled),false);
+    await pdf.screenshot({path:screenshots+'/division-'+width+'.png'});
+    await pdf.click('#brApply');
+    const count=()=>pdf.evaluate(()=>window.webhvac.state.rooms.length);
+    assert.equal(await count(),2);
+    assert.ok(await pdf.evaluate(()=>window.webhvac.state.rooms.every(r=>r.pendingMeasurement&&!r.include)));
+    await pdf.click('[data-do=undo]');assert.equal(await count(),1);
+    await pdf.click('[data-do=redo]');assert.equal(await count(),2);
+    await openReview();
+    await pdf.click('#brMerge');await pdf.select('#brOther','1');
+    await pdf.click('#brApply');assert.equal(await count(),1);
+    console.log('PASS room split, undo, redo and merge',width);
+  }
   assert.deepEqual(errors,[]);
   console.log('PASS · drawing, paging, review, recovery, reports, responsive views');
 }finally{

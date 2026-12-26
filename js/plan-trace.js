@@ -1,3 +1,4 @@
+import {traceCandidate} from './trace-task.js';
 import {imageWalls,rasterPlan} from './boundary-pick.js';
 import { round2 } from './planview.js';
 
@@ -246,7 +247,7 @@ async function planTraceOutlines(opts) {
   // A manual press while the automatic setup is running must be a no-op, not a second run.
   if (state.ui.autoSetupBusy && !(opts && opts.__auto)) return;
   if (state.ui.traceBusy) return;
-  const gen = opts && opts.__gen != null ? opts.__gen : null;
+  const gen = opts && opts.__gen != null ? opts.__gen : getPlanSetupGen();
   if (gen != null && gen !== getPlanSetupGen()) return;   // this drawing was cleared or replaced
   if (!state.rooms.length) {
     setStatus('warn', 'There are no rooms to trace yet. Load a drawing or add rooms first.', 'plan');
@@ -314,6 +315,7 @@ async function planTraceOutlines(opts) {
     let calReported = false;
     try {
       const cal = await planCalibrateScale(pdfjs, doc, trace);
+      if(gen!==getPlanSetupGen())return;
       if (cal && cal.denom != null && cal.confidence !== 'none') {
         const applied = Number(cal.denom) !== denom;
         if (applied) {
@@ -332,10 +334,14 @@ async function planTraceOutlines(opts) {
       console.warn('[scale] calibration skipped:', (err && err.message) || err);
     }
     try {
-      // Every room we are about to re-check loses any outline from an EARLIER trace: a shape that this
-      // run refuses must not survive as a stale outline from the last one. Boxes are never touched.
-      for (const r of withPos) { delete r.poly; delete r.polyPage; delete r.polyDrawing; delete r.polyArea; delete r.polyRatio; }
-
+      // Keep existing outlines visible while a page is being traced. Clear
+      // them only when that page has a verdict, including a refusal.
+      function clearOutlines(list){
+        for(const r of list){
+          delete r.poly;delete r.polyPage;delete r.polyDrawing;
+          delete r.polyArea;delete r.polyRatio;
+        }
+      }
       const byPage = new Map();
       for (const r of withPos) {
         const p = Number(r.page) || 1;
@@ -361,7 +367,15 @@ async function planTraceOutlines(opts) {
       for (const p of [...byPage.keys()].sort((a, b) => a - b)) {
         if (gen != null && gen !== getPlanSetupGen()) return;   // the drawing went away: stop between pages
         const list = byPage.get(p);
+        const pageSnapshot=JSON.stringify(list);
+        const stalePage=()=>{
+          if(gen!==getPlanSetupGen())return true;
+          if(denom===planScaleDenom()&&list.every(r=>roomById(r.id)===r)&&JSON.stringify(list)===pageSnapshot)return false;
+          setStatus('warn','Rooms or scale changed while tracing. Trace again to use the latest inputs.','plan');
+          return true;
+        };
         if (p < 1 || p > doc.numPages) {
+          clearOutlines(list);
           refused += list.length;
           refusedWithRect += list.filter((r) => r.rect).length;
           list.forEach(() => bump(reasonCount, 'are on a page the drawing does not have'));
@@ -380,6 +394,7 @@ async function planTraceOutlines(opts) {
             if(imageLines.length)rasterUsed=true;
           }catch{ /* keep the vector pass if rendering fails */ }
         }
+        if(stalePage())return;
         // A cropped CAD viewport can retain off-sheet geometry. Only discard
         // strokes that leave the sheet, never invent a wall along the crop.
         if(!segmentsInBox(segs,box,2)){
@@ -389,6 +404,7 @@ async function planTraceOutlines(opts) {
         if (!segs.length && imageLines.length)segs=imageLines;
         if (!segs.length) {
           emptyPages += 1;
+          clearOutlines(list);
           refused += list.length;
           refusedWithRect += list.filter((r) => r.rect).length;
           list.forEach(() => bump(reasonCount, 'are on a page with no wall lines'));
@@ -397,6 +413,7 @@ async function planTraceOutlines(opts) {
         }
         if (!segmentsInBox(segs, box, 2)) {
           badPages += 1;
+          clearOutlines(list);
           refused += list.length;
           refusedWithRect += list.filter((r) => r.rect).length;
           list.forEach(() => bump(reasonCount, 'could not be placed in the sheet’s own space'));
@@ -413,7 +430,7 @@ async function planTraceOutlines(opts) {
         // whichever verifies the most rooms; the winner's class is named in the status line.
         // The ASYNC tracer does the same maths but yields to the browser between rooms, so this bar
         // actually repaints while a big sheet is being traced.
-        const out = await trace.pickWallLinesAsync(segs, {
+        const out = await traceCandidate(trace, {
           box, rooms: roomsIn, denom, imageLines, recoverPrinted: true, pxPerPt: TRACE_PX_PER_PT, thickness: TRACE_THICKNESS, topN: 3,
         }, async (prog) => {
           const frac = prog.total ? Math.min(1, prog.units / prog.total) : 1;
@@ -424,7 +441,9 @@ async function planTraceOutlines(opts) {
           // live, and the trace stays close to its un-chunked wall-clock time.
           uiTick += 1;
           if (uiTick % 6 === 0) await yieldToBrowser();
-        });
+        }, segs);
+        if(stalePage())return;
+        clearOutlines(list);
         progressDone += list.length; tickProgress(`Tracing outlines - ${Math.min(progressDone, progressTotal)} of ${progressTotal} rooms`);
         if(byPage.size===1 && out.scaleHint)scaleHint=out.scaleHint;
         winKeys.add(out.key);
@@ -466,6 +485,11 @@ async function planTraceOutlines(opts) {
             if (room.rect) refusedWithRect += 1;
             bump(reasonCount, traceReasonBucket(res.code));
           }
+        }
+        // Completed pages can be reviewed while later pages are being traced.
+        if(byPage.size>1){
+          plan.overlay?.render();
+          window.dispatchEvent(new Event('ll-render'));
         }
       }
 
@@ -566,6 +590,7 @@ async function planTraceOutlines(opts) {
     planProgressHide();
     planTraceBusy(false);
     restoreTraceBtn();
+    window.dispatchEvent(new Event('ll-render'));
   }
 }
 

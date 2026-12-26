@@ -46,6 +46,7 @@
     width: min(620px, 100%); padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px;
     background: var(--card, #fff); box-shadow: 0 8px 28px #11294024; color: var(--ink);
   }
+  #homeDemoDismiss { margin-top: 12px; padding: 10px 14px; border: 1px solid #bfd3d7; border-radius: 8px; background: white; color: #006e66; cursor: pointer; }
   #homeDemoProgress strong { display: block; font-size: 14px; }
   #homeDemoProgressBar { position: relative; overflow: hidden; height: 8px; border-radius: 8px; margin: 9px 0 7px; background: #d9eae8; }
   #homeDemoProgressBar::before, #homeDemoProgressBar::after {
@@ -98,6 +99,10 @@
     const [start, end] = download ? [0, 8] : reading ? [8, 15] : [15, 99];
     const fraction = Math.min(1, Math.max(0, Number(pct) || 0) / 100);
     highWater = Math.max(highWater, start + fraction * (end - start));
+    if (!download && !reading && dismiss.hidden && window.webhvac?.state.rooms.length) {
+      dismiss.textContent = 'Continue in background';
+      dismiss.hidden = false;
+    }
     const heading = task || label;
     const description = download ? 'Downloading the floor plan.' :
       reading ? 'Looking for room names and printed areas.' : note;
@@ -113,6 +118,7 @@
     box.dataset.state = ok ? 'done' : 'error';
     box.hidden = ok;
     if (ok) return;
+    dismiss.textContent = 'Dismiss';
     title.textContent = 'The sample plan could not be loaded';
     detail.textContent = message || 'Please try again or upload your own floor plan.';
     bar.hidden = true;
