@@ -6,7 +6,8 @@ import * as trace from '../../js/trace.js';
 import {scanBoth,combineScans} from '../../js/page-detection.js';
 import {scoreRooms} from '../../tools/room-score.mjs';
 
-const dir=process.argv[2];
+const alternate=process.argv.includes('--alternate');
+const dir=alternate ? join(process.argv[2],'alternate') : process.argv[2];
 const lines=name=>readFileSync(new URL(name,import.meta.url),'utf8').trim().split(/\r?\n/);
 const ids=lines('layouts.tsv').map(line=>Number(line.split('\t')[0]));
 assert.equal(new Set(ids).size,89);
@@ -49,7 +50,7 @@ if(process.argv.includes('--csv')){
   console.log({pages:ids.length,rooms,proposals,matched,missed:rooms-matched,extra:proposals-matched,
     recall:percent(matched/rooms),precision:percent(matched/proposals),strong,closeArea,
     possibleMerges,perfect,medianMs:Math.round(times[44]),p95Ms:Math.round(times[84])});
-  const [columns,...baseline]=lines('baseline.csv');
+  const [columns,...baseline]=lines(alternate ? 'alternate.csv' : 'baseline.csv');
   assert.equal(columns,header);
   assert.equal(baseline.length,ids.length);
   const changes=results.flatMap((row,i)=>row===baseline[i]?[]:[{before:baseline[i],after:row}]);

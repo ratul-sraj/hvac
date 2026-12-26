@@ -33,3 +33,4 @@ jobs:
           persist-credentials: false
       - run: python tests/room-benchmark/render.py .cache/source .cache/layouts
       - run: node tests/room-benchmark/run.mjs .cache/layouts
+      - run: node tests/room-benchmark/run.mjs .cache/layouts --alternate

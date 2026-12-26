@@ -30,3 +30,9 @@ The initial baseline uses detector ad4a4f3. Any per-page count change fails the 
 including improvements. Inspect both images for each changed ID and check for newly
 merged rooms before accepting a revision. To generate a candidate without overwriting
 the baseline, append `--csv > .cache/candidate.csv` to the final command.
+
+The renderer also produces a paired variant. Run the same command with `--alternate`
+to check alternate.csv. Only the door-marker parity changes. Openings wider than 65 pixels
+always have markers. Compare odd baseline plus even alternate rows (all markers) with
+even baseline plus odd alternate rows (gaps). Each group contains the same 89 layouts.
+The two renderings are paired measurements and must never be counted as 178 independent plans.

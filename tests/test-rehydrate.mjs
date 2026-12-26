@@ -17,7 +17,11 @@ const KEEP = ["id", "name", "area", "length", "width", "type", "include", "page"
 let pass = 0, fail = 0;
 const ok = (label, good, detail = "") => {
   if (good) { pass += 1; console.log(`  PASS  ${label}${detail ? "  — " + detail : ""}`); }
-  else { fail += 1; console.log(`  FAIL  ${label}${detail ? "  — " + detail : ""}`); }
+  else {
+    fail += 1;
+    if (process.env.GITHUB_ACTIONS) console.error(`::error::${label}`);
+    console.log(`  FAIL  ${label}${detail ? "  — " + detail : ""}`);
+  }
 };
 
 const browser = await puppeteer.launch({
@@ -56,7 +60,12 @@ const upload = async () => {
   const input = await page.$("#fileInput");
   await input.uploadFile(SAMPLE);
   await waitRooms(EXPECTED_ROOMS);
-  await new Promise((r) => setTimeout(r, 900));
+  // A slower runner can still be placing rooms when the table appears.
+  // Let setup finish before emulating an older saved project.
+  await page.waitForFunction(() => {
+    const {plan, planAutoSetupDone, state} = window.webhvac;
+    return plan.loaded && planAutoSetupDone.has(plan.drawingId) && !state.ui.autoSetupBusy;
+  }, {timeout: 120000});
 };
 
 
@@ -92,6 +101,7 @@ try {
 
   await page.reload({ waitUntil: "networkidle2" });
   await waitRooms(EXPECTED_ROOMS);
+  await page.waitForFunction(() => window.webhvac.plan.loaded, {timeout: 60000});
   const restored = await readState();
   ok("reload restores the rooms with NO positions",
     restored.total === EXPECTED_ROOMS && restored.withAt === 0, `withAt=${restored.withAt}`);

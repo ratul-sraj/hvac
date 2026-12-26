@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import label
 
 
-def render(data, number, output):
+def render(data, number, output, marked):
     rows = [r.split() for r in data.decode().splitlines() if len(r.split()) >= 5]
     points = np.array([row[:4] for row in rows], dtype=float).reshape(-1, 2)
     points -= points.min(0)
@@ -42,7 +42,7 @@ def render(data, number, output):
     for kind, segment in entries:
         if kind == "door":
             stroke(segment, 255, 4)
-            if number % 2 or max(abs(segment[:2]-segment[2:])) > 65:
+            if marked or max(abs(segment[:2]-segment[2:])) > 65:
                 stroke(segment, 115, 0)
     if number % 3 == 0:
         for kind, segment in entries:
@@ -52,10 +52,12 @@ def render(data, number, output):
 
 
 source, output = map(Path, sys.argv[1:])
-output.mkdir(parents=True, exist_ok=True)
+alternate = output / "alternate"
+alternate.mkdir(parents=True, exist_ok=True)
 for line in Path(__file__).with_name("layouts.tsv").read_text().splitlines():
     number, digest, path = line.split("\t")
     data = (source / path).read_bytes().replace(b"\r\n", b"\n")
     if sha256(data).hexdigest() != digest:
         raise ValueError(f"Unexpected annotation contents for {path}")
-    render(data, int(number), output)
+    render(data, int(number), output, int(number) % 2 == 1)
+    render(data, int(number), alternate, int(number) % 2 == 0)
