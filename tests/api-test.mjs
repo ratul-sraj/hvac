@@ -111,7 +111,7 @@ async function main() {
       ...process.env,
       PORT: String(port),
       MAX_UPLOAD_MB: String(MAX_UPLOAD_MB),
-      LOG_REQUESTS: "0", // keep the test output readable
+      LOG_REQUESTS: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -122,6 +122,19 @@ async function main() {
   try {
     await waitForServer(base);
     console.log(`server up on ${base} (MAX_UPLOAD_MB=${MAX_UPLOAD_MB})`);
+
+    await check("security headers and private request logging", async () => {
+      const res = await fetch(base + "/api/health?check=private-test-marker");
+      await res.text();
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(res.headers.get("x-frame-options"), "DENY");
+      assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      const page = await fetch(base + "/app.html");
+      assert.match(await page.text(), /base-uri 'none'; object-src 'none'; form-action 'self'/);
+      assert.ok(serverLog.join("").includes("GET /api/health "));
+      assert.ok(!serverLog.join("").includes("private-test-marker"));
+    });
 
     // 1. health ---------------------------------------------------------
     await check("GET /api/health -> ok, server-side parse advertised", async () => {
