@@ -42,3 +42,11 @@ It recovered three and one additional matches respectively, removed one
 possible merge on 1276 and left the extra proposal count unchanged.
 All 89 alternate rows stayed identical. The original CSV is available at
 commit 1abe86e for comparison.
+
+Append `--envelope` to either non-CSV run to check exterior candidates against
+the room masks. The diagnostic uses the first ring of each proposal and treats
+each pixel as one PDF point at 1:100. It weights by candidate length. A sample
+agrees when the mask contains a room four pixels inward and no room along the
+outward ray starting five pixels away. This measures agreement with a silhouette
+proxy only. The masks cannot verify windows, shared walls, true exposure, scale
+or solar gains. Missing rooms and courtyards need manual review.

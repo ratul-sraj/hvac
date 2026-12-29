@@ -1,3 +1,4 @@
+import {survey} from '../../js/envelope.js';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
@@ -6,6 +7,10 @@ import * as trace from '../../js/trace.js';
 import {scanBoth,combineScans} from '../../js/page-detection.js';
 import {scoreRooms} from '../../tools/room-score.mjs';
 
+// Optional diagnostic only. These masks identify rooms, not outdoor space.
+// Use a fixed synthetic scale and test the first ring of each proposal.
+const checkEnvelope=process.argv.includes('--envelope');
+let exterior=0,aligned=0,skipped=0;
 const alternate=process.argv.includes('--alternate');
 const dir=alternate ? join(process.argv[2],'alternate') : process.argv[2];
 const lines=name=>readFileSync(new URL(name,import.meta.url),'utf8').trim().split(/\r?\n/);
@@ -36,6 +41,25 @@ for(const id of ids){
     refs.get(k).push(i/4);
   }
   assert.ok(refs.size,`No references on ${id}`);
+  if(checkEnvelope){
+    const rings=pred.map(p=>p.rings[0]);
+    for(const ring of rings){
+      const r=survey(ring,rings.filter(x=>x!==ring),100);
+      if(!r){skipped++;continue}
+      for(const p of r.pieces){
+        if(p.kind!=='outside')continue;
+        exterior+=p.len;
+        function at(i){
+          const x=Math.floor((p.px+i*p.nx)/r.unit),y=Math.floor(h-(p.py+i*p.ny)/r.unit);
+          return x>=0&&x<w&&y>=0&&y<h&&data[4*(x+w*y)];
+        }
+        if(!at(-4))continue;
+        let blocked=false;
+        for(let i=5;i<Math.hypot(w,h);i++)if(at(i)){blocked=true;break}
+        if(!blocked)aligned+=p.len;
+      }
+    }
+  }
   const score=scoreRooms([...refs.values()],pred,w,h);
   score.forEach((v,i)=>totals[i]+=v);
   results.push([id,...score].join(','));
@@ -50,6 +74,7 @@ if(process.argv.includes('--csv')){
   console.log({pages:ids.length,rooms,proposals,matched,missed:rooms-matched,extra:proposals-matched,
     recall:percent(matched/rooms),precision:percent(matched/proposals),strong,closeArea,
     possibleMerges,perfect,medianMs:Math.round(times[44]),p95Ms:Math.round(times[84])});
+  if(checkEnvelope) console.log({exteriorMaskAgreement:percent(aligned/exterior),skipped});
   const [columns,...baseline]=lines(alternate ? 'alternate.csv' : 'baseline.csv');
   assert.equal(columns,header);
   assert.equal(baseline.length,ids.length);

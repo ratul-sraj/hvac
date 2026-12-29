@@ -337,6 +337,12 @@ export function createViewer(rootEl, options = {}) {
     load,
     showPage,
     getPageSize,
+    async pageLines(page) {
+      const source = await doc.getPage(page);
+      const trace = await import("./trace.js");
+      const {fnArray,argsArray} = await source.getOperatorList();
+      return trace.segmentsFromOperatorList(fnArray,argsArray,pdfjs.OPS,[1,0,0,1,0,0]).segments;
+    },
     getViewport,
     getCurrentPage,
     setScale,

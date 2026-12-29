@@ -1,3 +1,4 @@
+import {envelopeReview} from './envelope-view.js';
 // Summary cards, unit labels and room breakdown panel. The injected app references are the live
 // render and action functions; wrappers in app.js defer their lookup until after all modules start.
 export function createSummaryModule(api) {
@@ -164,6 +165,7 @@ function renderDetail(calc) {
       (${fmt(state.project.safety, 0)}% in the project settings).
     </p>`;
 
+  envelopeReview(el.detailBody.querySelector(".bd-total"), state, state.rooms[idx], plan, room.height, sys);
   const moveBtn = el.detailBody.querySelector('#bdShapeMove');
   if (moveBtn) {
     moveBtn.dataset.wired = '1';
