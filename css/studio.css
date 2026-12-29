@@ -406,3 +406,10 @@
 }
 .br-map :is(canvas,svg){transform-origin:0 0}
 #boundaryReview #brZoom{margin-top:8px}
+
+/* Keep the results notice out of the narrow numeric card columns. */
+#studio .basis-refusal { grid-column: 1 / -1; }
+#studio #summaryCards .scard { padding: 12px 14px; min-width: 0; }
+#studio #basisBlock { scroll-margin-top: 130px; }
+#editor select { display: block; width: 100%; margin-top: 5px; }
+#snack { pointer-events: none; }

@@ -1723,6 +1723,10 @@ function wire() {
     }
 
   $('#btnManual').addEventListener('click', () => {
+    if (document.body.classList.contains('studio-active')) {
+      window.dispatchEvent(new Event('ll-add-room'));
+      return;
+    }
     const room = { id: newId(), name: 'New Room', level: state.ui.level === 'all' ? '' : state.ui.level, area: 20, height: 3, type: 'office', include: true, source: 'manual' };
     state.rooms.push(room);
     state.ui.tablePage=Math.floor((state.rooms.length-1)/studioPageSize);

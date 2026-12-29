@@ -7,7 +7,7 @@ import {readDxf,cadRooms} from './studio-cad.js';
 import {checkpoint,versions,getFile,removeVersion,thumbnail} from './studio-projects.js';
 import {workbook} from './studio-export.js';
 import {office,review,signature,historyStack,comparison} from './studio-core.js';
-import {calcProject,DEFAULT_PROJECT} from './calc.js';
+import {calcProject,DEFAULT_PROJECT,SPACE_TYPES} from './calc.js';
 import {esc,breakdown} from './report.js';
 import {reconcileGrossArea} from './reconcile.js';
 const $=s=>document.querySelector(s);
@@ -171,7 +171,7 @@ export function studio(api){
   window.addEventListener('ll-page-scan',e=>{scanSummary=e.detail;paintScan()});
   function paint(){
     paintScan();
-    if(!s.rooms.length&&view==='review')$('#studioModal').close();
+    if(!s.rooms.length&&view==='review'&&!$('#newRoomType'))$('#studioModal').close();
     const calc=currentCalc(),t=calc.totals,n=s.rooms.length;
     const detected=s.rooms.filter(r=>r.at&&Number.isFinite(Number(r.at.x))&&Number.isFinite(Number(r.at.y)));
     const detectedAreas=detected.filter(r=>Number(r.area)>0&&!r.areaUnknown).length;
@@ -180,7 +180,8 @@ export function studio(api){
     const checks=review(s.rooms,calc),count=checks.filter(c=>c.needs).length;
     if(pick>=n)pick=0;
     const empty=!n&&view==='overview',overview=view==='overview',reviewing=view==='review',hasPlan=!sections.plan.classList.contains('hidden');
-    for(const [key,el] of Object.entries(sections))el.hidden=key!==view;
+    const needsRooms=!n&&['rooms','results','review'].includes(view);
+    for(const [key,el] of Object.entries(sections))el.hidden=key!==view||needsRooms;
     $('#detailPanel').hidden=!['rooms','plan'].includes(view);
     $('#recent').hidden=!overview||api.homeDemo;
     $('#welcome').hidden=$('#starts').hidden=!empty;
@@ -189,27 +190,29 @@ export function studio(api){
     for(const item of root.querySelectorAll('#rail [data-do],#miniNav [data-do]'))item.setAttribute('aria-current',item.dataset.do===view?'page':'false');
     $('#projectTitle').textContent=s.project.name||'Untitled project';
     $('#rail [data-do="review"] span').textContent=count?'Review · '+count:'Review';
-    $('#place').textContent=(s.project.city||'Custom')+'  /  '+(s.project.country||'Design');
+    const locationLabel=[s.project.city,s.project.country].filter(v=>v&&v!=='Custom').join(' / ');
+    $('#place').textContent=locationLabel;
+    $('#place').hidden=!locationLabel;
     $('#title').textContent=empty?'New project':views[view];
     $('#actions').innerHTML=overview&&api.homeDemo
       ? '<a class="action primary" href="app.html?view=import">Upload Floor Plan</a>'
       : (overview&&n)||view==='import'?button('upload','Upload Floor Plan','import','primary')
-      : view==='folder'?button('checkpoint','Save version','add','primary'):view==='rooms'?button('manual','Add room','add','primary'):'';
+      : view==='folder'?button('checkpoint','Save version','add','primary'):view==='rooms'&&n?button('manual','Add room','add','primary'):'';
     const metrics=t.units==="ip"?[["Cooling load",fmt(t.tr,2),"TR"],["Total heat",fmt(t.totalBtuh,0),"BTU/h"],["Supply air",t.supplyOk?fmt(t.cfm,0):"—","CFM"],["Conditioned area",fmt(t.areaSqft),"ft²"],["Included rooms",t.rooms,"/ "+n]]:[['Cooling load',fmt(t.tr,2),'TR'],['Total heat',fmt(t.totalW/1000,2),'kW'],['Supply air',t.supplyOk?fmt(t.ls,0):'—','L/s'],['Conditioned area',fmt(t.area),'m²'],['Included rooms',t.rooms,'/ '+n]];
     const ready=api.basisGate().ok;
     const guide=$('#guide');
     guide.hidden=!['overview','results','import','reports'].includes(view);
     const usable=t.rooms>0&&t.tr>0, missing=s.rooms.filter(r=>r.areaUnknown||!(r.area>0)).length;
     const step=!n?(hasPlan?1:0):!usable?1:!ready?2:view==='reports'?4:3;
-    const guideMarkup=`<ol>${['Upload','Rooms','Design basis','Tonnage','Report'].map((name,i)=>
+    const guideMarkup=`<ol>${['Upload','Rooms','Design','Tonnage','Report'].map((name,i)=>
       `<li ${i===step?'aria-current="step"':''}>${i+1} ${name}</li>`).join('')}</ol>
-      ${n?`<p>${n-missing} of ${n} rows have areas · ${missing} missing · ${n-t.rooms} excluded from totals. Check room measurements and drawing scale before issuing.</p>
-      <div class="line">${button('review','Review rooms ('+count+')','review',ready?'':'primary')}
+      ${n?`<p>Rooms with an area · ${n-missing} of ${n}. ${missing?missing+' missing. ':''}${n-t.rooms} excluded from the load. Check room sizes and scale before using the estimate.</p>
+      <div class="line">${button('review','Review rooms ('+count+')','review',usable?'':'primary')}
       ${usable&&ready?button('tonnageReport','Generate Tonnage Report','reports','primary'):''}</div>`:hasPlan?'Check the drawing scale and find room outlines or enter areas manually.':''}`;
     // Keep focused buttons mounted across autosave refreshes.
     if(guideMarkup!==lastGuide){guide.innerHTML=guideMarkup;lastGuide=guideMarkup;}
-    $('#gate').hidden=ready||!n||view==='design';
-    $('#gate').innerHTML=button('basis','Review design basis','design')+'<span>Check climate, indoor conditions and construction. Confirm the inputs used for totals and exports.</span>';
+    $('#gate').hidden=ready||!n||view==='design'||view==='results';
+    $('#gate').innerHTML=button('basis','Review assumptions','design',usable?'primary':'')+'<span>Check the climate, indoor temperature and building materials. Confirm the design assumptions to see cooling capacity in tons.</span>';
     if(!ready)metrics.splice(0,3,['Room checks',count,'remaining']);
     $('#metrics').classList.toggle('compact',!ready);
     $('#metrics').hidden=!n;
@@ -235,7 +238,14 @@ export function studio(api){
       $('#studioFilter').onchange=e=>{filter=e.target.value;paint()};
       const grossInput=$('#grossFloorArea'); if(grossInput)grossInput.onchange=e=>{s.project.grossFloorArea=Number(e.target.value)>0?Number(e.target.value):null;saveSoon();paint()};
     }
-    if((view==='plan'&&!hasPlan)||(!n&&reviewing))$('#extra').innerHTML=`<div class="paper prompt"><h2>${view==='plan'?'Open a floor plan':'Add rooms to begin'}</h2><p>${view==='plan'?'Import a PDF to draw, measure or select spaces.':'Review extracted names, areas and assumptions here.'}</p>${button('import','Import files','import','primary')}</div>`;
+    if(needsRooms){
+      const title=view==='results'?'Add rooms to see your cooling estimate':reviewing?'No rooms to review yet':'Add your first room';
+      $('#extra').innerHTML=`<section class="paper prompt"><h2>${title}</h2>
+        <p>${hasPlan?'Open Drawings to find rooms on your plan.':'Upload a PDF floor plan or a room list from Excel.'} You can also enter a room by hand using its floor area.</p>
+        <div class="line">${hasPlan?button('plan','Open Drawings','plan','primary'):button('upload','Upload Floor Plan','import','primary')}
+        ${button('manual','Add room','add')}</div></section>`;
+    }
+    if(view==='plan'&&!hasPlan)$('#extra').innerHTML=`<div class="paper prompt"><h2>Open a floor plan</h2><p>Import a PDF to draw, measure or select spaces.</p>${button('import','Import files','import','primary')}</div>`;
     const sheet=$('#overviewPane .jump');
     if(overview&&n&&sheet)mountSheet(sheet,hasPlan?$('#planView canvas'):null,s,plan,calc,checks,mode,pick);
     if(view==='folder')library();
@@ -244,7 +254,7 @@ export function studio(api){
       heat(calc,checks);
       $('#keyInfo').textContent=mode==='heat'?'Cooling load · teal to red, 0 to '+fmt(Math.max(0,...calc.results.map(r=>r.room.include?r.tr:0)),2)+' TR':'Amber · Check inputs   Green · Reviewed   Grey · Excluded';
     }
-    if(view==='results'){if(ready&&t.rooms){analysis(calc);sizing(calc)}validation()}
+    if(view==='results'&&n){if(ready&&t.rooms){analysis(calc);sizing(calc)}validation()}
     prevCount=n;
   }
   function restore(data){
@@ -266,29 +276,40 @@ export function studio(api){
     modal.innerHTML=button('cancel','Close')+inspector(currentCalc(),review(s.rooms,currentCalc()));
     if(!modal.open)modal.showModal();
   }
-  function edit(){
-    const hint=!(Number(s.rooms[pick].area)>0)&&s.rooms[pick].dimensionHint;
+  window.addEventListener('ll-add-room',()=>edit(true));
+  function edit(creating=false){
+    const r=creating?{name:'',source:'manual',level:s.ui.level==='all'?'':s.ui.level}:s.rooms[pick];
+    const hint=!(Number(r.area)>0)&&r.dimensionHint;
     if($('#studioModal').open)$('#studioModal').close();
-    const r=s.rooms[pick];
     const modal=$('#studioModal');
-    modal.innerHTML=`<form id="editor"><h2>Edit room</h2>
+    modal.innerHTML=`<form id="editor"><h2>${creating?'Add room':'Edit room'}</h2>
+      ${creating?`<label>Room type<select required id="newRoomType"><option value="">Choose a room type</option>
+        ${Object.entries(SPACE_TYPES).map(([key,item])=>`<option value="${key}">${esc(item.label)}</option>`).join('')}</select></label>`:''}
       <label>Room name<input required id="editName"></label>
       ${r.areaSource==='scan'?'<p>Experimental scan. Check dimensions against the original drawing before using this area.</p>':''}
       ${r.pendingMeasurement?'<p>Check the highlighted outline and drawing scale. Select Include in total only for confirmed conditioned rooms.</p>':''}
       ${hint?`<p>Printed dimensions · ${esc(hint.length)} × ${esc(hint.width)} m. Check the shape and any recesses. Maximum dimensions can overstate the floor area.</p><button type="button" class="action" id="useDimensions">Use rectangle estimate · ${fmt(Number(hint.area),2)} m²</button>`:''}
-      <label>Area (m²)<input required type="number" min=".01" step="any" id="editArea"></label>
+      <label>Floor area (m²)<input required type="number" min=".01" step="any" id="editArea"></label>
+      ${creating?'<p class="hint">For a rectangular room, multiply length by width. A 4 m × 3 m room is 12 m².</p>':''}
       <label>People · blank uses default<input type="number" min="0" step="1" id="editPeople"></label>
       <label>Reviewer note<input id="reviewNote" maxlength="280"></label><label><input id="editIn" type="checkbox"> Include in total</label>
-      <div class="line">${button('cancel','Cancel')}<button class="action primary">Save changes</button></div></form>`;
+      <div class="line">${button('cancel','Cancel')}<button class="action primary">${creating?'Add room':'Save changes'}</button></div></form>`;
     $('#reviewNote').value=r.reviewNote||'';$('#editName').value=r.name;$('#editArea').value=r.area||'';$('#editPeople').value=r.people??'';
-    $('#editIn').checked=currentCalc().results[pick].room.include;
+    $('#editIn').checked=creating||currentCalc().results[pick].room.include;
     if(hint)$('#useDimensions').onclick=()=>{
       $('#editArea').value=Number(hint.area);
       $('#editArea').focus();
     };
     $('#editor').onsubmit=e=>{
       e.preventDefault();
-      if(!$('#editName').value.trim())return;
+      if(!$('#editName').value.trim())return $('#editName').focus();
+      if(creating){
+        remember();
+        r.type=$('#newRoomType').value;
+        r.id=api.newId();
+        s.rooms.push(r);
+        pick=s.rooms.length-1;
+      }
       r.name=$('#editName').value.trim();r.reviewNote=$('#reviewNote').value.trim();
       if(Number(r.area)!==+$('#editArea').value){
         r.area=+$('#editArea').value;
@@ -296,7 +317,9 @@ export function studio(api){
         if(hint && r.area===Number(hint.area)) r.areaSource='dimensions';
       }
       if($('#editPeople').value==='')delete r.people;else r.people=+$('#editPeople').value;
-      delete r.pendingMeasurement;r.include=$('#editIn').checked;delete r.verified;modal.close();renderAll();saveNow();paint();
+      delete r.pendingMeasurement;r.include=$('#editIn').checked;delete r.verified;modal.close();renderAll();saveNow();
+      if(creating)go('overview');
+      else paint();
     };
     modal.showModal();
   }
@@ -325,7 +348,7 @@ export function studio(api){
     if(id==='tonnageReport'&&api.basisGate().ok&&currentCalc().totals.tr>0){
       go('reports');$('#btnPrint2').click();return;
     }
-    if(id==='basis'){go('design');$('#basisBlock').open=true;$('#basisBlock').scrollIntoView({block:'center'})}
+    if(id==='basis'){go('design');$('#basisBlock').open=true;$('#basisBlock').scrollIntoView({block:'start'})}
     if(id==='sendcopy')$('#btnSave').click();
     if(id==='theme'){document.body.classList.toggle('night');try{localStorage.setItem('ll.night',document.body.classList.contains('night')?'1':'0')}catch{}}
     if(id==='toggle'){
@@ -333,9 +356,10 @@ export function studio(api){
       if(view==='plan')requestAnimationFrame(api.planFitWidth);
     }
     if(id==='undo'||id==='redo'){remember();const data=hist.go(id==='undo'?-1:1);if(data)restore(data)}
-    if(id==='upload'||id==='tower'||id==='house'||id==='manual'||id==='open'){
-      go(id==='manual'?'rooms':id==='open'?'reports':'import');
-      $({upload:'#fileInput',tower:'#btnSample',house:'#btnSampleHouse',open:'#btnOpen',manual:'#btnManual'}[id]).click();
+    if(id==='manual')return edit(true);
+    if(id==='upload'||id==='tower'||id==='house'||id==='open'){
+      go(id==='open'?'reports':'import');
+      $({upload:'#fileInput',tower:'#btnSample',house:'#btnSampleHouse',open:'#btnOpen'}[id]).click();
     }
     if(id==='example'&&!s.rooms.length){restore({rooms:office(),project:{...s.project,name:'Harbour House · Office sample'}});go('overview')}
     if(id==='more'){limit+=60;paint()}

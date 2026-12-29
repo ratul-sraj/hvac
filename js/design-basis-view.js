@@ -87,9 +87,9 @@ function statementHtml(st) {
   }).join('');
   const pill = st.settled
     ? '<span class="pill pill-confirmed">settled</span>'
-    : `<span class="pill pill-unconfirmed">needs your OK${st.needs.length > 1 ? ` (${st.needs.length} figures)` : ''}</span>`;
+    : `<span class="pill pill-unconfirmed">Review needed${st.needs.length > 1 ? ` (${st.needs.length} figures)` : ''}</span>`;
   const btn = st.settled ? ''
-    : `<button type="button" class="btn btn-small" data-basis-accept="${esc(st.id)}">These are right</button>`;
+    : `<button type="button" class="btn btn-small" data-basis-accept="${esc(st.id)}">Confirm this group</button>`;
   return `<div class="basis-statement${st.settled ? ' is-ok' : ''}" data-statement="${esc(st.id)}">
       <div class="basis-statement-head"><h4>${esc(st.label)}</h4>${pill}</div>
       <p>${esc(st.plain)}</p>
@@ -136,20 +136,18 @@ function renderBasisPanel() {
   if (grade) {
     grade.textContent = s.complete
       ? `complete — ${s.cited} from a standard, ${s.confirmed} confirmed by you, ${s.typed} hand-entered`
-      : `needs your OK — ${open.length} of ${sts.length}`;
+      : `Review needed — ${open.length} of ${sts.length}`;
     grade.className = `basis-grade ${s.complete ? 'is-ok' : 'is-bad'}`;
   }
   const sumLine = document.getElementById('basisSummaryLine');
   if (sumLine) {
-    sumLine.textContent = s.complete ? '(all settled — the load is totalled)' : '(what this load stands on)';
+    sumLine.textContent = s.complete ? '(all settled — the load is totalled)' : '(assumptions behind your estimate)';
   }
   const hint = document.getElementById('basisHint');
   if (hint) {
     hint.textContent = s.complete
       ? basisLine(b) + ' The load is shown and can be printed.'
-      : 'Six sentences, not twenty-one constants. Accept the ones you can answer and the load is totalled. ' +
-        'Every figure behind them is listed underneath with where it came from, and the printable report ' +
-        'prints all of it.';
+      : 'Check each group below against your building. Edit incorrect values in Design before confirming. If you are unsure, ask an HVAC professional to review them.';
   }
   const groups = document.getElementById('basisGroups');
   if (groups) {
@@ -221,18 +219,14 @@ function renderBasisRefusal(gate) {
   const n = openSts.length;
   const names = openSts.map((s) => esc(s.label)).join(' · ');
   el.summaryCards.innerHTML = `<div class="basis-refusal">
-      <h3>Not totalled — ${n} thing${n === 1 ? '' : 's'} still need your OK</h3>
-      <p class="basis-refusal-body">This load is multiplied by figures that come from engineering practice,
-      not from a standard, and nobody has stood behind ${n === 1 ? 'this one' : 'these ' + n} yet. A tonnage
-      built on numbers nobody chose would look precise and mean nothing, so it is not shown.</p>
+      <h3>Not totalled — ${n} assumption${n === 1 ? '' : 's'} to review</h3>
+      <p class="basis-refusal-body">Cooling capacity depends on the building and how you use it. Review the assumptions below before confirming them.</p>
       <p class="basis-refusal-list">${names}</p>
-      <p class="basis-refusal-actions">
-        <button type="button" class="btn btn-primary" id="btnBasisConfirmAll2">Yes, these are right</button>
-        <button type="button" class="btn btn-ghost" id="btnBasisOpen">Show me them one by one</button>
-      </p>
-      <p class="hint">Accepting them records the date against each figure; the printable report then states
-      plainly which figures came from a standard, which you accepted, and which you typed by hand. Change a
-      value in Design and the relevant confirmations reopen.</p>
+      <div class="basis-refusal-actions">
+        <button type="button" class="btn btn-primary" id="btnBasisOpen">Review assumptions</button>
+        <button type="button" class="btn btn-ghost" id="btnBasisConfirmAll2">Confirm all as shown</button>
+      </div>
+      <p class="hint">Your report records what you confirmed. Editing a value reopens its check.</p>
     </div>`;
   const c2 = document.getElementById('btnBasisConfirmAll2');
   if (c2) c2.addEventListener('click', confirmAllPractice);
@@ -241,7 +235,7 @@ function renderBasisRefusal(gate) {
     window.dispatchEvent(new Event('ll-basis'));
     const block = document.getElementById('basisBlock');
     if(block)block.open=true;
-    if (block) block.scrollIntoView({ block: 'center' });
+    if (block) block.scrollIntoView({ block: 'start' });
     const btn = document.getElementById('btnBasisConfirmAll');
     if (btn) btn.focus();
   });

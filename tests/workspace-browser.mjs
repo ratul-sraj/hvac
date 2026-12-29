@@ -36,6 +36,21 @@ try{
   }
   await page.waitForSelector('#welcome',{visible:true});
   await check('start');
+  await nav('results');
+  assert.equal(await page.$eval('#summaryCards',el=>el.getClientRects().length),0);
+  await click('#extra [data-do=manual]');
+  assert.equal(await page.$eval('#editArea',el=>el.value),'');
+  await click('#editor [data-do=cancel]');
+  await nav('rooms');
+  await click('#extra [data-do=manual]');
+  await page.select('#newRoomType','office');
+  await page.type('#editName','Study');
+  await page.type('#editArea','12');
+  await click('#editor .primary');
+  await page.waitForFunction(()=>document.querySelector('#metrics').textContent.includes('12.0'));
+  await click('[data-do=undo]');
+  await page.waitForSelector('#welcome',{visible:true});
+  console.log('PASS empty results, cancel, manual area and undo');
   await click('[data-do=example]');
   await check('overview');
   assert.equal(await page.$eval('#metrics',el=>el.textContent.includes('16.15')),false);

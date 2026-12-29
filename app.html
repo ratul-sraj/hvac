@@ -344,9 +344,7 @@
   <!-- ---------------- upload ---------------- -->
   <section class="card" aria-labelledby="uploadHead">
     <h2 id="uploadHead">2. Upload a drawing or a room schedule</h2>
-    <p class="hint">Accepted files: <em>.pdf</em> floor plan drawings, and <em>.csv</em> / <em>.tsv</em> /
-      <em>.xlsx</em> room schedules (from Revit or Excel). You can upload many files at once.
-      Rooms found are <em>added</em> to the table below — existing rows are not deleted.</p>
+    <p class="hint">Choose a PDF floor plan or a room list (CSV, TSV or XLSX). You can select multiple files. New rooms are added to your existing list.</p>
 
     <!-- Where the file is read. app.js sets this after the one-time /api/health check. -->
     <p class="hint" id="parseWhere">Reading PDF drawings and room schedules in your browser</p>
@@ -355,18 +353,16 @@
     <label class="check-line" id="ocrOption">
       <input type="checkbox" id="chkOcr">
       <span class="check-text">
-        <span><strong>Read scanned drawings with OCR (slow)</strong></span>
-        <span class="check-note">Use this only for scanned or image PDFs, where no text can be read.
-          Leave it off for normal drawings.</span>
+        <span><strong>Read text from a scan (OCR)</strong></span>
+        <span class="check-note">Leave this off if you can select text in the PDF. Scans take longer.</span>
       </span>
     </label>
 
     <div id="dropzone" class="dropzone" tabindex="0" role="button"
          aria-label="Drag and drop PDF drawing or room schedule files here, or press Enter to choose files">
       <div class="dz-icon" aria-hidden="true">PDF&nbsp;CSV</div>
-      <p class="dz-main">Drag and drop your drawing or room schedule here</p>
-      <p class="dz-sub">PDF drawing, or CSV / TSV / Excel room schedule &middot;
-        <span class="linkish">click to choose files</span></p>
+      <p class="dz-main">Choose files or drop them here</p>
+      <p class="dz-sub">PDF, CSV, TSV or XLSX</p>
       <input type="file" id="fileInput"
              accept=".pdf,.csv,.tsv,.xlsx,application/pdf,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
              multiple hidden>
