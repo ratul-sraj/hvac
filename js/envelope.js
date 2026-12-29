@@ -56,8 +56,44 @@ export function survey(ring, neighbours, scale) {
   return {pieces,totals,sides,unit};
 }
 
-// Three spaced parallel strokes in a typical opening span are a glazing
-// clue only. Repeated wall lines and detailing can look the same.
+// Look for two matching frame edges with a centred glazing stroke. CAD
+// symbols often inset the glass at both jambs, especially on small vents.
+// Coordinates here are metres in the local tangent/normal of a wall sample.
+function framedOpening(lines) {
+  for (const inner of lines) {
+    if (inner.offset > .09 || inner.lo > 0 || inner.hi < 0 || inner.hi-inner.lo < .45 || inner.hi-inner.lo > 3.6) continue;
+    for (const outer of lines) {
+      const depth=outer.offset-inner.offset;
+      if (depth < .075 || depth > .36 ||
+          Math.abs(inner.lo-outer.lo) > .055 || Math.abs(inner.hi-outer.hi) > .055) continue;
+      for (const glass of lines) {
+        const fraction=(glass.offset-inner.offset)/depth;
+        if (fraction < .25 || fraction > .75) continue;
+        const left=glass.lo-inner.lo, right=inner.hi-glass.hi;
+        if (Math.min(left,right) >= -.05 && Math.max(left,right) <= .16 &&
+            Math.abs(left-right) <= .06) return true;
+      }
+    }
+  }
+  // A second convention draws continuous wall faces through an opening.
+  // Require a matching pair of short glazing strokes between those faces.
+  for (const a of lines) {
+    if (a.lo>0 || a.hi<0 || a.hi-a.lo<.45 || a.hi-a.lo>3.6) continue;
+    for (const b of lines) {
+      const gap=b.offset-a.offset;
+      if (gap<.018 || gap>.10 || Math.abs(a.lo-b.lo)>.04 || Math.abs(a.hi-b.hi)>.04) continue;
+      const supports=lines.filter(l=>l.lo<=a.lo+.10 && l.hi>=a.hi-.10);
+      for (const inner of supports) {
+        if (inner.offset>.06 || a.offset-inner.offset<.025) continue;
+        const expected=a.offset+b.offset-inner.offset;
+        if (supports.some(l=>l.offset-b.offset>=.025 && l.offset-inner.offset<=.36 &&
+            Math.abs(l.offset-expected)<.035)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function windowHints(result, segments) {
   const {pieces,unit}=result;
   const faces=pieces.filter(p=>p.kind==='outside');
@@ -65,22 +101,28 @@ export function windowHints(result, segments) {
   for (const s of segments) {
     const dx=(s.x2-s.x1)*unit, dy=(s.y2-s.y1)*unit;
     const size=Math.hypot(dx,dy);
-    if (size>=.45 && size<=3.6) lines.push({x:s.x1*unit,y:s.y1*unit,dx,dy,size});
+    if (size>=.25 && size<=30 && Number.isFinite(s.x1) && Number.isFinite(s.y1)) {
+      lines.push({x:s.x1*unit,y:s.y1*unit,dx,dy,size});
+      if (lines.length*faces.length>4000000) return null;
+    }
   }
-  if (lines.length*faces.length>4000000) return null;
   const hints=new Set();
+  let budget=4000000;
   for (const p of faces) {
-    const offsets=[];
+    const nearby=[];
     for (const l of lines) {
       if (Math.abs(l.dx*p.nx+l.dy*p.ny)>.02*l.size) continue;
-      const x=p.px-l.x, y=p.py-l.y;
-      const offset=-(x*p.nx+y*p.ny);
-      if (offset<-.05 || offset>.32) continue;
-      const t=x*l.dx+y*l.dy;
-      if (t<0 || t>l.size*l.size || offsets.some(v=>Math.abs(v-offset)<.018)) continue;
-      offsets.push(offset);
-      if (offsets.length===3) { hints.add(p); break; }
+      const x=l.x-p.px, y=l.y-p.py;
+      const offset=(x+l.dx/2)*p.nx+(y+l.dy/2)*p.ny;
+      if (offset<-.06 || offset>.38) continue;
+      const a=x*p.ny-y*p.nx, b=a+l.dx*p.ny-l.dy*p.nx;
+      const lo=Math.min(a,b), hi=Math.max(a,b);
+      if (lo>.16 || hi<-.16) continue;
+      nearby.push({lo,hi,offset});
     }
+    budget-=nearby.length**4;
+    if (budget<0) return null;
+    if (framedOpening(nearby)) hints.add(p);
   }
   return hints;
 }

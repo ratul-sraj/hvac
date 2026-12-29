@@ -1,0 +1,50 @@
+[
+  {
+    "file": "f82.pdf",
+    "url": "https://raw.githubusercontent.com/geethaprakash0803/AutoCad-Dwg-and-PDF-FIles/751259fbb916926186959cb3bd281f7da771bd49/P%20Geetha_231CV238_Sheet%2010.pdf",
+    "sha256": "85bd9a35264ffcdeceb9288aa25b44bc9f301410c00aa9dfc1ab8ffc9b31176d",
+    "scale": 143.8,
+    "ring": [[53.3, 82.2], [112.4, 82.2], [112.4, 151.7], [234.6, 151.7], [234.6, 210.8], [191.2, 210.8], [191.2, 310.5], [81.3, 310.5], [81.3, 275.4], [53.3, 275.4]],
+    "openings": [[0, 68, 98], [1, 86, 116], [2, 183, 213], [3, 170, 200], [4, 200, 230], [6, 97, 127], [8, 53, 77], [9, 88, 118], [9, 139, 169], [9, 217, 247]]
+  },
+  {
+    "file": "f84.pdf",
+    "url": "https://raw.githubusercontent.com/geethaprakash0803/AutoCad-Dwg-and-PDF-FIles/751259fbb916926186959cb3bd281f7da771bd49/P%20Geetha_231CV238_Sheet%209.pdf",
+    "sha256": "9947272bcaba925b84be79f29c40841f3588fdf2c61b77c1ad82c256d4d0d560",
+    "scale": 248.5,
+    "ring": [[248.9, 253.4], [312.7, 253.4], [312.7, 317.3], [248.9, 317.3]],
+    "openings": [[0, 289, 307], [1, 278, 296], [1, 298, 309], [2, 304, 313], [2, 256, 273], [3, 287, 304]]
+  },
+  {
+    "file": "f81.pdf",
+    "url": "https://raw.githubusercontent.com/geethaprakash0803/AutoCad-Dwg-and-PDF-FIles/751259fbb916926186959cb3bd281f7da771bd49/P%20Geetha_231CV238_Assignment.pdf",
+    "sha256": "45afd778ecf55e3fc00ec0aca75c3be1fd80d4812bf9fab1346796e45bb773d0",
+    "scale": 414,
+    "ring": [[277.4, 228.8], [300.3, 228.8], [300.3, 219.1], [353.7, 219.1], [353.7, 265.6], [277.4, 265.6]],
+    "openings": [[0, 282, 297], [2, 306, 321], [2, 326, 331], [3, 233, 243], [3, 258, 262]]
+  },
+  {
+    "file": "f5.pdf",
+    "url": "https://raw.githubusercontent.com/sushanthssaliyan/sushanthcad-portfolio/39327ca4dd4394a9b54110085b843f9040eb10d9/3%20BHK%20House%20Plan%201-Model.pdf",
+    "sha256": "fab85ce6426da1347610a70c89b03430fc580362624990b8d06419f9f96fc9d4",
+    "scale": 47.35,
+    "ring": [[461.7, 71.4], [1063.9, 71.4], [1063.9, 710], [776.5, 710], [776.5, 623.2], [461.7, 623.2]],
+    "openings": [[0, 717, 818], [0, 918, 1018], [1, 331, 377], [1, 386, 432], [1, 526, 573], [2, 813, 859], [2, 918, 1018], [5, 205, 306], [5, 464, 565]]
+  },
+  {
+    "file": "f11.pdf",
+    "url": "https://raw.githubusercontent.com/emanojkumar14/Maincrafts-Internship-Tasks/4d5ded59f3c9ab828ab1ad0f66dee0423bb79d00/E.Manoj%20kumar_Task1_FloorPlan-Model.pdf",
+    "sha256": "dd70876020ec5ca8eadddecd37c3e80d0ac072a1b3fef3e5d78148e4114c834e",
+    "scale": 68.65,
+    "ring": [[158.1, 323.7], [299.6, 323.7], [299.6, 262.4], [453.7, 262.4], [453.7, 679.1], [158.1, 679.1]],
+    "openings": [[0, 221, 271], [3, 313, 363], [3, 422, 447], [3, 496, 546], [4, 191, 241], [4, 328, 378], [4, 417, 442], [5, 389, 440]]
+  },
+  {
+    "file": "f14.pdf",
+    "url": "https://raw.githubusercontent.com/sam254-png/Computer-graphics-cat/b5aca6ca122d86d068f66f968e61bae78e4a2fa9/BBIT%202022%2052138%20COMPUTER%20GRAPHICS%20CAT%20%20dwg%20plan.pdf",
+    "sha256": "0c219e8acfb053a85800eb3b1234f0052a12940e921c74507fd4c68ba85daad5",
+    "scale": 100,
+    "ring": [[50, 491.9], [500, 491.9], [500, 691.9], [50, 691.9]],
+    "openings": []
+  }
+]

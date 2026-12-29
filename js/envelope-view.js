@@ -48,7 +48,7 @@ export function envelopeReview(host, state, room, plan, height, sys) {
       const hints=segments?.length && windowHints(result,segments);
       if (hints) {
         body.querySelector('path:last-child').setAttribute('d',[...hints].map(line).join(''));
-        status.textContent=hints.size ? 'Blue marks show possible windows from parallel lines. Verify each opening and its height.' :
+        status.textContent=hints.size ? 'Blue marks show possible windows. Check for vents and confirm each width and height on the window schedule.' :
           'No clear window pattern found. Check glazing manually.';
         return;
       }
