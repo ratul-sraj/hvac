@@ -142,7 +142,7 @@ function cellsBBox(cells, w) {
  * 4-connected components of a set of global cells. Deterministic: components come back in the order
  * their first cell appears in `cellList`, and a component's cells in DFS order.
  */
-function cellComponents(cellList, w, h, localOf, pending) {
+function cellComponents(cellList, cells, links, localOf, pending) {
   // Every core cell belongs to this region. Clear on enqueue to preserve
   // DFS order and leave the scratch array empty for the next label.
   for (const c of cellList) pending[localOf.get(c)] = 1;
@@ -151,13 +151,13 @@ function cellComponents(cellList, w, h, localOf, pending) {
     if (!pending[localOf.get(c)]) continue;
     pending[localOf.get(c)] = 0;
     const comp = [];
-    const stack = [c];
+    const stack = [localOf.get(c)];
     while (stack.length) {
       const u = stack.pop();
-      comp.push(u);
-      for (const g of neighbors(u, w, h)) {
-        const i = localOf.get(g);
-        if (i !== undefined && pending[i]) { pending[i] = 0; stack.push(g); }
+      comp.push(cells[u]);
+      for (let k = 4*u; k < 4*u+4 && links[k]; k++) {
+        const i = links[k] - 1;
+        if (pending[i]) { pending[i] = 0; stack.push(i); }
       }
     }
     comps.push(comp);
@@ -232,7 +232,7 @@ export function splitRegion(p) {
 // Keep sparse storage for long thin regions and bound the allocation.
 function indexCells(cells) {
   let low = Infinity, high = -Infinity;
-  for (const c of cells) { if (c < low) low = c; if (c > high) high = c; }
+  for (let i = 0; i < cells.length; i++) { const c = cells[i]; if (c < low) low = c; if (c > high) high = c; }
   const span = high - low + 1;
   if (span > Math.min(16_777_216, cells.length * 12)) {
     const map = new Map();
@@ -274,7 +274,12 @@ function splitAtNeck(p) {
     const c = cells[i];
     let degree = 0, boundary = false;
     const base = 4 * i;
-    for (const g of neighbors(c, w, h)) {
+    const x = c % w;
+    if (x > 0) link(c - 1);
+    if (x < w - 1) link(c + 1);
+    if (c >= w) link(c - w);
+    if (c < w * (h - 1)) link(c + w);
+    function link(g) {
       const j = localOf.get(g);
       if (j === undefined) boundary = true;
       else links[base + degree++] = j + 1;
@@ -387,6 +392,9 @@ function splitAtNeck(p) {
       }
     }
   }
+  // Each seed starts with one connected core or a single cell. Only
+  // acquiring another deep cell can leave multiple cores after opening.
+  const checkCores = new Uint8Array(seeds.length);
   let flooded = 0;
   while (heap.size) {
     if (++flooded % 65536 === 0) p.onProgress?.(.5 + .2*flooded/n);
@@ -394,7 +402,11 @@ function splitAtNeck(p) {
     const lu = label[u];
     for (let k = 4 * u; k < 4 * u + 4 && links[k]; k++) {
       const j = links[k] - 1;
-      if (label[j] === -1) { label[j] = lu; heap.push(j); }
+      if (label[j] === -1) {
+        label[j] = lu;
+        if (dist[j] > rOpen) checkCores[lu] = 1;
+        heap.push(j);
+      }
     }
   }
 
@@ -447,12 +459,12 @@ function splitAtNeck(p) {
     // the name (or the nearest one); every other core is a space no name claims.
     let used = memberCells;
     let unnamed = false;
-    const core = [];
-    for (const gc of memberCells) {
-      const li = localOf.get(gc);
-      if (li !== undefined && dist[li] > rOpen) core.push(gc);
+    let big = [];
+    if (checkCores[L]) {
+      const core = memberCells.filter(c => dist[localOf.get(c)] > rOpen);
+      big = cellComponents(core, cells, links, localOf, pending)
+        .filter(c => c.length * cellM2 > SPLIT_MIN_AREA_M2);
     }
-    const big = cellComponents(core, w, h, localOf, pending).filter((c) => c.length * cellM2 > SPLIT_MIN_AREA_M2);
     if (big.length > 1 && untrimmedOk(memberCells, s.room, L)) {
       const partSet = new Set(memberCells);
       const compOf = new Map();

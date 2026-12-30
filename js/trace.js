@@ -274,55 +274,62 @@ export function cellToPoint(cx, cy, box, pxPerPt) {
 // to ~2r wide and leaves every wall and every room the same size, except that the doorway is sealed.
 // It is OPT-IN (closeGaps: <pixels>, default 0 = off) so nothing that exists today changes.
 
-// Binary square dilation. Scan contiguous rows in both passes so the
-// vertical window stays in cache even on a wide plan. Each column tracks
-// the most recent hit up to the bottom of the current window.
-function boxDilate(src, w, h, r) {
-  const row = new Uint8Array(w * h);
-  const out = new Uint8Array(w * h);
-  const lastRow = new Int32Array(w).fill(-1);
-  for (let y = 0; y < h; y++) {
-    const base = y * w;
-    let end = -1;
-    for (let x = 0; x < w; x++) {
-      if (src[base + x]) {
-        const start = Math.max(end + 1, x - r);
-        end = Math.min(w - 1, x + r);
-        for (let j = start; j <= end; j++) row[base + j] = 1;
-      }
-    }
-  }
-  for (let y = 0; y < h; y++) {
-    const base = y * w;
-    const target = (y - r) * w;
-    for (let x = 0; x < w; x++) {
-      if (row[base + x]) lastRow[x] = y + r;
-      if (target >= 0 && lastRow[x] >= y - r) out[target + x] = 1;
-    }
-  }
-  for (let y = Math.max(0, h - r); y < h; y++) {
-    for (let x = 0; x < w; x++) if (lastRow[x] >= y) out[y * w + x] = 1;
-  }
-  return out;
-}
-
-/**
- * Morphological close of a wall grid: dilate by `radius` px, then erode by `radius` px. Seals gaps up
- * to roughly 2*radius pixels wide (the rasterised door opening and small breaks in the linework)
- * without moving a wall or shrinking a room by more than the stroke it already had.
- * @param {Uint8Array} grid wall mask (1 = wall)
- * @param {number} radius pixels; <= 0 returns the grid unchanged (so the default path is a no-op)
- * @returns {Uint8Array} a NEW grid, or the input when radius <= 0
- */
+// Pack each row independently. Guard words prevent horizontal shifts
+// from wrapping across rows. Unused bits are cleared before each pass.
 export function morphClose(grid, w, h, radius) {
   const r = Math.round(Number(radius) || 0);
-  if (r <= 0) return grid;
-  const dilated = boxDilate(grid, w, h, r);
-  const free = new Uint8Array(w * h);
-  for (let i = 0; i < free.length; i += 1) free[i] = dilated[i] ? 0 : 1;
-  const grownFree = boxDilate(free, w, h, r);               // erode(walls) == NOT dilate(NOT walls)
+  if (r <= 0 || !w || !h) return grid;
+  const words = Math.ceil(w / 32), stride = words + 2;
+  const tail = 0xffffffff >>> (words * 32 - w);
+  let src = new Uint32Array(stride * h), dst = new Uint32Array(src.length);
+  for (let y = 0; y < h; y++) {
+    const row = y * stride + 1, base = y * w;
+    for (let x = 0; x < w; x++) {
+      if (grid[base + x]) src[row + (x >>> 5)] |= 1 << (x & 31);
+    }
+  }
+  // Grow walls, then grow the inverted mask to erode them. Each shift
+  // covers up to another half window without leaving gaps.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let reach = 0; reach < Math.min(r, w - 1);) {
+      const shift = Math.min(31, reach + 1, r - reach, w - 1 - reach);
+      for (let y = 0; y < h; y++) {
+        const end = y * stride + words;
+        for (let i = end - words + 1; i <= end; i++) {
+          const v = src[i];
+          dst[i] = v | (v << shift) | (v >>> shift) |
+            (src[i-1] >>> (32-shift)) | (src[i+1] << (32-shift));
+        }
+        dst[end] &= tail;
+      }
+      [src,dst] = [dst,src];
+      reach += shift;
+    }
+    for (let reach = 0; reach < Math.min(r, h - 1);) {
+      const shift = Math.min(reach + 1, r - reach, h - 1 - reach);
+      const offset = shift * stride;
+      for (let y = 0; y < h; y++) {
+        const row = y * stride;
+        const above = y < shift ? row : row - offset;
+        const below = y + shift >= h ? row : row + offset;
+        for (let x = 1; x <= words; x++) {
+          dst[row+x] = src[row+x] | src[above+x] | src[below+x];
+        }
+      }
+      [src,dst] = [dst,src];
+      reach += shift;
+    }
+    for (let y = 0; y < h; y++) {
+      const row = y * stride;
+      for (let x = 1; x <= words; x++) src[row+x] = ~src[row+x];
+      src[row+words] &= tail;
+    }
+  }
   const out = new Uint8Array(w * h);
-  for (let i = 0; i < out.length; i += 1) out[i] = grownFree[i] ? 0 : 1;
+  for (let y = 0; y < h; y++) {
+    const row = y * stride + 1, base = y * w;
+    for (let x = 0; x < w; x++) out[base+x] = (src[row+(x >>> 5)] >>> (x & 31)) & 1;
+  }
   return out;
 }
 

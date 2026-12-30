@@ -23,6 +23,17 @@ for (const [w,h] of [[1,9],[9,1],[3,7],[23,16],[64,33]]) {
   }
 }
 
+// Check word boundaries, partial final words, clipped edges and gaps
+// wider than one word against the independent square-window reference.
+for (const w of [31,32,33,63,64,65,127]) {
+  const h = 11;
+  for (const r of [1,6,31,32,36]) {
+    const grid = new Uint8Array(w*h);
+    for (const x of [0,31,32,64,w-1]) if (x < w) grid[5*w+x] = 1;
+    assert.deepEqual(morphClose(grid,w,h,r),filter(filter(grid,w,h,r,1),w,h,r,0));
+  }
+}
+
 const previous = globalThis.Worker;
 let calls = 0;
 globalThis.Worker = class {
