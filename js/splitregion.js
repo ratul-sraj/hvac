@@ -248,7 +248,7 @@ function indexCells(cells) {
 }
 
 function splitAtNeck(p) {
-  const cells = Array.isArray(p && p.cells) ? p.cells : [];
+  const cells = (Array.isArray(p?.cells) || p?.cells instanceof Int32Array) ? p.cells : [];
   const w = p && p.w, h = p && p.h, box = p && p.box;
   const pxPerPt = (p && p.pxPerPt) || 2;
   const denom = (p && p.denom) || 100;

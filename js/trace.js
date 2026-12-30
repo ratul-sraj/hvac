@@ -354,31 +354,48 @@ export function regionAt(grid, w, h, cx, cy, opts = {}) {
   // A caller tracing many labels MUST pass one shared `seen` array: a fresh 16-million-cell buffer per
   // label is what makes this slow on a real sheet (149 of them dwarf the actual flood filling).
   const seen = opts.seen || new Uint8Array(w * h);
-  const stack = [start];
+  // Shared tracing storage grows from both ends. Each cell is seen once,
+  // so queued and completed cells together always fit in one raster.
+  const cells = opts.storage || [];
+  const stack = opts.storage || [];
+  const end = opts.storage ? cells.length : 0;
+  const push = value => {
+    if (opts.storage) stack[--top] = value;
+    else stack.push(value);
+  };
+  let top = end, count = 0;
+  push(start);
+  const result = over => ({
+    cells: opts.storage ? cells.subarray(0,count) : cells,
+    areaPx: count, bbox: { x0, y0, x1, y1 }, over,
+  });
   seen[start] = 1;
-  const cells = [];
+
   let x0 = cx, y0 = cy, x1 = cx, y1 = cy;
-  while (stack.length) {
-    const c = stack.pop();
-    cells.push(c);
+  while (opts.storage ? top < end : stack.length) {
+    const c = opts.storage ? stack[top++] : stack.pop();
+    cells[count++] = c;
     const px = c % w, py = (c - px) / w;
     if (px < x0) x0 = px; if (px > x1) x1 = px;
     if (py < y0) y0 = py; if (py > y1) y1 = py;
-    if (px > 0 && !seen[c - 1] && !grid[c - 1]) { seen[c - 1] = 1; stack.push(c - 1); }
-    if (px < w - 1 && !seen[c + 1] && !grid[c + 1]) { seen[c + 1] = 1; stack.push(c + 1); }
-    if (py > 0 && !seen[c - w] && !grid[c - w]) { seen[c - w] = 1; stack.push(c - w); }
-    if (py < h - 1 && !seen[c + w] && !grid[c + w]) { seen[c + w] = 1; stack.push(c + w); }
+    if (px > 0 && !seen[c - 1] && !grid[c - 1]) { seen[c - 1] = 1; push(c - 1); }
+    if (px < w - 1 && !seen[c + 1] && !grid[c + 1]) { seen[c + 1] = 1; push(c + 1); }
+    if (py > 0 && !seen[c - w] && !grid[c - w]) { seen[c - w] = 1; push(c - w); }
+    if (py < h - 1 && !seen[c + w] && !grid[c + w]) { seen[c + w] = 1; push(c + w); }
     // A capped flood leaves queued cells marked seen. A later seed touching
     // that frontier belongs to the same oversized space, not a new room.
     const ids = opts.regionOf;
-    if ((opts.maxCells && cells.length > opts.maxCells) ||
+    if ((opts.maxCells && count > opts.maxCells) ||
         (ids && ((px > 0 && ids[c-1] === -2) || (px < w-1 && ids[c+1] === -2) ||
                  (py > 0 && ids[c-w] === -2) || (py < h-1 && ids[c+w] === -2)))) {
-      if (ids) for (const queued of stack) ids[queued] = -2;
-      return { cells, areaPx: cells.length, bbox: { x0, y0, x1, y1 }, over: true };
+      if (ids) {
+        if (opts.storage) while (top < end) ids[stack[top++]] = -2;
+        else for (const queued of stack) ids[queued] = -2;
+      }
+      return result(true);
     }
   }
-  return { cells, areaPx: cells.length, bbox: { x0, y0, x1, y1 }, over: false };
+  return result(false);
 }
 
 /** Is a raster cell inside a region? */
@@ -400,11 +417,12 @@ export function regionHasCell(region, cx, cy, w) {
  */
 export function outlineFromRegion(region, w, box, pxPerPt, opts = {}) {
   if (!region || !region.cells || !region.cells.length) return [];
-  const bw = region.bbox.x1 - region.bbox.x0 + 2;
-  const bh = region.bbox.y1 - region.bbox.y0 + 2;
+  // A one-cell border keeps every neighbour lookup inside the mask.
+  const bw = region.bbox.x1 - region.bbox.x0 + 3;
+  const bh = region.bbox.y1 - region.bbox.y0 + 3;
   const mask = new Uint8Array(bw * bh);
-  const at = (x, y) => (x < 0 || y < 0 || x >= bw || y >= bh ? 0 : mask[y * bw + x]);
-  for (const c of region.cells) {
+  for (let i = 0; i < region.cells.length; i++) {
+    const c = region.cells[i];
     const px = (c % w) - region.bbox.x0 + 1;
     const py = ((c - (c % w)) / w) - region.bbox.y0 + 1;
     mask[py * bw + px] = 1;
@@ -413,17 +431,18 @@ export function outlineFromRegion(region, w, box, pxPerPt, opts = {}) {
   // orientation (interior always on the left). Consistency is what makes stitching exact: from any
   // vertex there is exactly one outgoing boundary edge to follow.
   const edges = [];
-  for (let y = 0; y < bh; y += 1) {
-    for (let x = 0; x < bw; x += 1) {
-      if (!at(x, y)) continue;
-      if (!at(x, y + 1)) edges.push([x, y + 1, x + 1, y + 1]);   // top, left to right
-      if (!at(x + 1, y)) edges.push([x + 1, y + 1, x + 1, y]);   // right, top to bottom
-      if (!at(x, y - 1)) edges.push([x + 1, y, x, y]);           // bottom, right to left
-      if (!at(x - 1, y)) edges.push([x, y, x, y + 1]);           // left, bottom to top
+  for (let y = 1; y < bh - 1; y += 1) {
+    for (let x = 1; x < bw - 1; x += 1) {
+      const i = y * bw + x;
+      if (!mask[i]) continue;
+      if (!mask[i + bw]) edges.push([x, y + 1, x + 1, y + 1]);   // top, left to right
+      if (!mask[i + 1]) edges.push([x + 1, y + 1, x + 1, y]);   // right, top to bottom
+      if (!mask[i - bw]) edges.push([x + 1, y, x, y]);           // bottom, right to left
+      if (!mask[i - 1]) edges.push([x, y, x, y + 1]);           // left, bottom to top
     }
   }
   const outFrom = new Map();
-  const key = (x, y) => `${x},${y}`;
+  const key = (x, y) => y * bw + x;
   edges.forEach((e, i) => {
     const k = key(e[0], e[1]);
     if (!outFrom.has(k)) outFrom.set(k, []);
@@ -722,19 +741,22 @@ function* extractRegionsGen(p) {
   // which region each cell belongs to, so the label-to-region assignment is exact.
   const seen = new Uint8Array(w * h);
   const regionOf = new Int32Array(w * h).fill(-1);
+  // Cap the extra upfront allocation at 40 MB for large or sparse pages.
+  let storage = w * h <= 10_000_000 ? new Int32Array(w * h) : null;
   const counts = [];
   const regions = [];
   let processed = 0;
   for (const s of seeds) {
     if (!(s.cell < 0 || grid[s.cell] || seen[s.cell])) {          // off-page, on a wall, or already flooded
-      const region = regionAt(grid, w, h, s.cx, s.cy, { seen, maxCells, regionOf });
+      const region = regionAt(grid, w, h, s.cx, s.cy, { seen, maxCells, regionOf, storage });
       if (region && region.over) {
         // Too big to be a room: mark its cells so its labels get a clear reason, and keep nothing.
-        for (const c of region.cells) regionOf[c] = -2;
+        for (let i = 0; i < region.cells.length; i++) regionOf[region.cells[i]] = -2;
       } else if (region && region.areaPx >= MIN_REGION_CELLS) {
+        if (storage) storage = storage.subarray(region.areaPx);
         const index = counts.length;
         counts.push(0);
-        for (const c of region.cells) regionOf[c] = index;
+        for (let i = 0; i < region.cells.length; i++) regionOf[region.cells[i]] = index;
         region.index = index;
         region.key = index;                                           // canonical per area, not per label
         regions.push(region);

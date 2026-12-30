@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {morphClose} from '../js/trace.js';
+import {morphClose,regionAt} from '../js/trace.js';
 import {traceCandidate,clearTraceCache} from '../js/trace-task.js';
 
 // Independent square-window reference, including clipped edges.
@@ -49,3 +49,27 @@ try {
   else delete globalThis.Worker;
 }
 console.log('PASS wall mask equivalence, retry isolation and invalidation');
+
+// The shared buffer must preserve traversal order, including queued cells
+// on a capped flood, and leave previously accepted regions intact.
+for (const maxCells of [1, 12, 500]) {
+  const w = 17, h = 13;
+  const grid = Uint8Array.from({length:w*h}, (_,i) => +(i%w===8 || i%23===0));
+  function collect(storage) {
+    const seen = new Uint8Array(w*h);
+    const regionOf = new Int32Array(w*h).fill(-1);
+    const regions = [];
+    for (let i=0; i<grid.length; i++) {
+      if (seen[i] || grid[i]) continue;
+      const region = regionAt(grid,w,h,i%w,Math.floor(i/w),{seen,regionOf,maxCells,storage});
+      for (const cell of region.cells) regionOf[cell] = region.over ? -2 : regions.length;
+      if (!region.over) {
+        regions.push(region);
+        storage = storage?.subarray(region.areaPx);
+      }
+    }
+    return {regionOf,seen,regions:regions.map(r=>({...r,cells:Array.from(r.cells)}))};
+  }
+  assert.deepEqual(collect(new Int32Array(w*h)),collect());
+}
+console.log('PASS shared flood storage and capped traversal');
