@@ -1,3 +1,4 @@
+import {floodBuffer} from './flood-buffer.js';
 import {pairedFaces} from './wall-faces.js';
 import { pointInRegion, ringsOverlap } from './autotrace.js';
 /**
@@ -720,7 +721,7 @@ export async function driveGen(gen, onProgress) {
  * drains it synchronously, which is how every existing caller (and the module's own tests) still see
  * exactly the same result.
  */
-function* extractRegionsGen(p) {
+function* extractRegionsGen(p, printedAreas = false) {
   const pxPerPt = p.pxPerPt || 2;
   const denom = p.denom || 100;
   const box = p.box;
@@ -746,16 +747,17 @@ function* extractRegionsGen(p) {
   const labelsPerRegion = new Map();
   // Flood each enclosed area ONCE (sharing one `seen` buffer) instead of once per label, and record
   // which region each cell belongs to, so the label-to-region assignment is exact.
-  const seen = new Uint8Array(w * h);
-  const regionOf = new Int32Array(w * h).fill(-1);
-  // Cap the extra upfront allocation at 40 MB for large or sparse pages.
-  let storage = w * h <= 10_000_000 ? new Int32Array(w * h) : null;
+  const n = w*h;
+  const fast = printedAreas ? floodBuffer(grid, w, h, maxCells) : null;
+  const seen = fast?.seen ?? new Uint8Array(n);
+  const regionOf = (fast?.ids ?? new Int32Array(n)).fill(-1);
+  let storage = fast?.cells ?? (n <= 10_000_000 ? new Int32Array(n) : null);
   const counts = [];
   const regions = [];
   let processed = 0;
   for (const s of seeds) {
     if (!(s.cell < 0 || grid[s.cell] || seen[s.cell])) {          // off-page, on a wall, or already flooded
-      const region = regionAt(grid, w, h, s.cx, s.cy, { seen, maxCells, regionOf, storage });
+      const region = fast ? fast.run(s.cell, storage) : regionAt(grid, w, h, s.cx, s.cy, { seen, maxCells, regionOf, storage });
       if (region && region.over) {
         // Too big to be a room: mark its cells so its labels get a clear reason, and keep nothing.
         for (let i = 0; i < region.cells.length; i++) regionOf[region.cells[i]] = -2;
@@ -1025,7 +1027,7 @@ export function traceRooms(p) {
 }
 
 function* traceRoomsGen(p) {
-  const core = yield* extractRegionsGen(p);
+  const core = yield* extractRegionsGen(p, true);
   const { w, box, pxPerPt, denom, labelsPerRegion, regionByRoom, regionOf, seeds } = core;
   const results = [];
   const outlines = new Map();

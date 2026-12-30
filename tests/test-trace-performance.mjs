@@ -1,3 +1,4 @@
+import {floodBuffer} from '../js/flood-buffer.js';
 import assert from 'node:assert/strict';
 import {morphClose,regionAt} from '../js/trace.js';
 import {traceCandidate,clearTraceCache} from '../js/trace-task.js';
@@ -84,3 +85,37 @@ for (const maxCells of [1, 12, 500]) {
   assert.deepEqual(collect(new Int32Array(w*h)),collect());
 }
 console.log('PASS shared flood storage and capped traversal');
+
+// Same traversal order, bounding boxes and rejection frontier as regionAt.
+// A full-height divider also exercises reusing storage for a second room.
+for (const limit of [5, 2000, 250000]) {
+  const w = 500, h = 500;
+  const grid = Uint8Array.from({length:w*h}, (_,i) => +(i%w === 271));
+  const fast = floodBuffer(grid,w,h,limit);
+  assert.ok(fast);
+  const seen = grid.slice(), regionOf = new Int32Array(w*h).fill(-1);
+  fast.ids.fill(-1);
+  let storage = new Int32Array(w*h), slots = fast.cells;
+  for (const start of [0, 499, 1000, 249999, 180000]) {
+    if (seen[start]) continue;
+    const ref = regionAt(grid,w,h,start%w,Math.floor(start/w),{seen,regionOf,maxCells:limit,storage});
+    const result = fast.run(start,slots);
+    assert.deepEqual(result,ref);
+    if (ref.over) {
+      for (const c of ref.cells) regionOf[c] = fast.ids[c] = -2;
+    } else {
+      storage = storage.subarray(ref.areaPx);
+      slots = slots.subarray(ref.areaPx);
+    }
+  }
+  assert.deepEqual(fast.seen,seen);
+  assert.deepEqual(fast.ids,regionOf);
+}
+const wasm = globalThis.WebAssembly;
+try {
+  globalThis.WebAssembly = undefined;
+  assert.equal(floodBuffer(new Uint8Array(250000),500,500,1000),null);
+} finally {
+  globalThis.WebAssembly = wasm;
+}
+console.log('PASS optional WebAssembly flood equivalence and fallback');
