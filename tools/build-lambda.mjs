@@ -384,7 +384,7 @@ largest 5 files:`);
     process.exit(1);
   }
   console.log(`\nBUILD OK -> ${ZIP_PATH}`);
-  console.log(`deploy with handler ${HANDLER} (runtime nodejs22.x, architecture arm64 or x86_64)`);
+  console.log(`deploy with handler ${HANDLER} (runtime nodejs24.x, architecture arm64 or x86_64)`);
 }
 
 main();

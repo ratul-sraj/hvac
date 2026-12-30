@@ -64,7 +64,7 @@ LAMBDA_ROLE="${LAMBDA_ROLE:-loadlens-lambda-role}"
 # The zip keeps the handler under lambda/ (see tools/build-lambda.mjs), so the handler path
 # must include that folder — "index.handler" yields Runtime.ImportModuleError at invoke time.
 LAMBDA_HANDLER="${LAMBDA_HANDLER:-lambda/index.handler}"
-LAMBDA_RUNTIME="${LAMBDA_RUNTIME:-nodejs22.x}"
+LAMBDA_RUNTIME="${LAMBDA_RUNTIME:-nodejs24.x}"
 LAMBDA_MEMORY_MB="${LAMBDA_MEMORY_MB:-1024}"     # see infra/40-lambda.sh
 LAMBDA_TIMEOUT_S="${LAMBDA_TIMEOUT_S:-30}"       # see infra/40-lambda.sh
 LAMBDA_ARCH="${LAMBDA_ARCH:-x86_64}"             # set to arm64 to try the cheaper arch

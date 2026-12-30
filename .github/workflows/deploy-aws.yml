@@ -76,7 +76,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
@@ -91,6 +91,12 @@ jobs:
       # gate the deploy: run it BEFORE the Lambda is built or any AWS credential is assumed.
       - name: API contract test (stale-bundle guard)
         run: node tests/api-test.mjs
+
+      - name: Check Node 24 Lambda handlers
+        run: |
+          node --check infra/cost-breaker/index.mjs
+          node --check infra/cost-breaker/notify.mjs
+          npm run test:lambda
 
       - name: Workspace regression checks
         run: npm run test:studio
@@ -131,12 +137,12 @@ jobs:
           echo "updating ${LAMBDA_FUNCTION} in ${AWS_REGION}"
           aws lambda update-function-code \
             --function-name "${LAMBDA_FUNCTION}" \
-            --zip-file fileb://dist/loadlens-lambda.zip \
+            --query LastUpdateStatus --zip-file fileb://dist/loadlens-lambda.zip \
             --no-cli-pager
           aws lambda wait function-updated --function-name "${LAMBDA_FUNCTION}"
-          aws lambda get-function-configuration --function-name "${LAMBDA_FUNCTION}" \
-            --query '{runtime:Runtime,memory:MemorySize,timeout:Timeout,state:State,lastModified:LastModified}' \
-            --output table --no-cli-pager
+          bash infra/migrate-node24.sh "$LAMBDA_FUNCTION"
+          curl -fsS --retry 4 --retry-all-errors --max-time 20 https://loadlens.net/api/health |
+            node -e 'const h=JSON.parse(require("fs").readFileSync(0)); if(!h.ok || !/^v24[.]/.test(h.node)) process.exit(1); console.log("Live API",h.node)'
 
       - name: Publish the site to S3 and refresh CloudFront
         env:

@@ -1,4 +1,4 @@
-// LoadLens on AWS Lambda (nodejs22.x runtime, ZIP deployment, invoked through a
+// LoadLens on AWS Lambda (nodejs24.x runtime, ZIP deployment, invoked through a
 // Lambda Function URL).
 //
 // This file does NOT reimplement anything: it mounts the exact same Express app

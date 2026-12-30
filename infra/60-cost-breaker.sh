@@ -88,11 +88,12 @@ fi
 
 if aws lambda get-function --function-name "$BREAKER" --region "$REGION" >/dev/null 2>&1; then
   aws lambda update-function-code --function-name "$BREAKER" --zip-file "fileb://$ZIP" --region "$REGION" >/dev/null
-  aws lambda update-function-configuration --function-name "$BREAKER" --region "$REGION" \
+  aws lambda wait function-updated --function-name "$BREAKER" --region "$REGION"
+  aws lambda update-function-configuration --runtime nodejs24.x --function-name "$BREAKER" --region "$REGION" \
     --environment "Variables={LIMIT_USD=$LIMIT,BUDGET_NAME=$BUDGET_NAME,TOPIC_ARN=$TOPIC_ARN,DISTRIBUTION_ID=$DIST,API_FUNCTION=$FN,REGION=$REGION}" >/dev/null
   log "breaker updated"
 else
-  aws lambda create-function --function-name "$BREAKER" --runtime nodejs22.x --handler index.handler \
+  aws lambda create-function --function-name "$BREAKER" --runtime nodejs24.x --handler index.handler \
     --role "$ROLE_ARN" --zip-file "fileb://$ZIP" --timeout 60 --memory-size 128 --region "$REGION" \
     --environment "Variables={LIMIT_USD=$LIMIT,BUDGET_NAME=$BUDGET_NAME,TOPIC_ARN=$TOPIC_ARN,DISTRIBUTION_ID=$DIST,API_FUNCTION=$FN,REGION=$REGION}" >/dev/null
   log "breaker created"

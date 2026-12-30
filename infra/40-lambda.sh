@@ -9,7 +9,7 @@
 # Creates / updates:
 #   1. IAM role "loadlens-lambda-role" with ONLY AWSLambdaBasicExecutionRole
 #      (the handler needs no AWS permissions at all — it just parses PDFs in RAM)
-#   2. the Lambda function "loadlens-api" (nodejs22.x, ZIP) from that zip
+#   2. the Lambda function "loadlens-api" (nodejs24.x, ZIP) from that zip
 #   3. a public Function URL (auth type NONE) and prints it
 #
 # Idempotent: existing role/function/URL are updated, never duplicated.

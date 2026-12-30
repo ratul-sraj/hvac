@@ -56,11 +56,12 @@ fi
 
 if aws lambda get-function --function-name "$FN" --region "$REGION" >/dev/null 2>&1; then
   aws lambda update-function-code --function-name "$FN" --zip-file "fileb://$SRC/notify.zip" --region "$REGION" >/dev/null
-  aws lambda update-function-configuration --function-name "$FN" --region "$REGION" \
+  aws lambda wait function-updated --function-name "$FN" --region "$REGION"
+  aws lambda update-function-configuration --runtime nodejs24.x --function-name "$FN" --region "$REGION" \
     --environment "Variables={NTFY_TOPIC=$NTFY_TOPIC,NTFY_SERVER=https://ntfy.sh}" >/dev/null
   log "notifier updated"
 else
-  aws lambda create-function --function-name "$FN" --runtime nodejs22.x --handler index.handler \
+  aws lambda create-function --function-name "$FN" --runtime nodejs24.x --handler index.handler \
     --role "$ROLE_ARN" --zip-file "fileb://$SRC/notify.zip" --timeout 30 --memory-size 128 --region "$REGION" \
     --environment "Variables={NTFY_TOPIC=$NTFY_TOPIC,NTFY_SERVER=https://ntfy.sh}" >/dev/null
   log "notifier created"
