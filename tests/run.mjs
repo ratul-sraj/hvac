@@ -76,6 +76,8 @@ function runStandalone(label, file) {
 const STANDALONE_NODE = [
   ["plan/geometry", "tests/test-planview.mjs"],
   ["room outlines", "tests/test-trace.mjs"],
+  ["trace optimizations", "tests/test-trace-performance.mjs"],
+  ["room splitting", "tests/test-splitregion.mjs"],
   ["diagnostic privacy", "tests/diagnostic-privacy.mjs"],
   ["page scan", "tests/test-enclosures.mjs"],
   ["room corrections", "tests/test-room-corrections.mjs"],

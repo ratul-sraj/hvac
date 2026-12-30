@@ -142,19 +142,23 @@ function cellsBBox(cells, w) {
  * 4-connected components of a set of global cells. Deterministic: components come back in the order
  * their first cell appears in `cellList`, and a component's cells in DFS order.
  */
-function cellComponents(cellList, w, h) {
-  const set = new Set(cellList);
-  const seen = new Set();
+function cellComponents(cellList, w, h, localOf, pending) {
+  // Every core cell belongs to this region. Clear on enqueue to preserve
+  // DFS order and leave the scratch array empty for the next label.
+  for (const c of cellList) pending[localOf.get(c)] = 1;
   const comps = [];
   for (const c of cellList) {
-    if (seen.has(c)) continue;
-    seen.add(c);
+    if (!pending[localOf.get(c)]) continue;
+    pending[localOf.get(c)] = 0;
     const comp = [];
     const stack = [c];
     while (stack.length) {
       const u = stack.pop();
       comp.push(u);
-      for (const g of neighbors(u, w, h)) if (set.has(g) && !seen.has(g)) { seen.add(g); stack.push(g); }
+      for (const g of neighbors(u, w, h)) {
+        const i = localOf.get(g);
+        if (i !== undefined && pending[i]) { pending[i] = 0; stack.push(g); }
+      }
     }
     comps.push(comp);
   }
@@ -224,6 +228,25 @@ export function splitRegion(p) {
   return retry;
 }
 
+// A compact lookup avoids hashing every neighbour on every flood pass.
+// Keep sparse storage for long thin regions and bound the allocation.
+function indexCells(cells) {
+  let low = Infinity, high = -Infinity;
+  for (const c of cells) { if (c < low) low = c; if (c > high) high = c; }
+  const span = high - low + 1;
+  if (span > Math.min(16_777_216, cells.length * 12)) {
+    const map = new Map();
+    for (let i = 0; i < cells.length; i++) map.set(cells[i], i);
+    return map;
+  }
+  const ids = new Int32Array(span);
+  for (let i = 0; i < cells.length; i++) ids[cells[i] - low] = i + 1;
+  return {
+    has(c) { return !!ids[c - low]; },
+    get(c) { const id = ids[c - low]; return id ? id - 1 : undefined; },
+  };
+}
+
 function splitAtNeck(p) {
   const cells = Array.isArray(p && p.cells) ? p.cells : [];
   const w = p && p.w, h = p && p.h, box = p && p.box;
@@ -236,27 +259,35 @@ function splitAtNeck(p) {
   if (!cells.length || !(w > 0) || !(h > 0) || !box || rooms.length < 2) return null;
 
   const n = cells.length;
-  const localOf = new Map();                 // global cell index -> local index (0..n-1)
-  for (let i = 0; i < n; i += 1) localOf.set(cells[i], i);
+  const localOf = indexCells(cells);
+  // Resolve the four links once, in the same left/right/up/down order
+  // for both the distance transform and priority flood. Zero means wall.
+  const links = new Int32Array(4 * n);
+  const pending = new Uint8Array(n);
 
-  // ---- 1. distance transform: BFS inward from every cell that touches a wall / non-region cell --
   const dist = new Int32Array(n);
   const queue = new Int32Array(n);
   let qh = 0, qt = 0;
   for (let i = 0; i < n; i += 1) {
     // Sparse progress checkpoints keep large shared spaces responsive.
     if (i % 65536 === 0) p.onProgress?.(.15*i/n);
-    let boundary = false;
-    for (const g of neighbors(cells[i], w, h)) if (!localOf.has(g)) { boundary = true; break; }
+    const c = cells[i];
+    let degree = 0, boundary = false;
+    const base = 4 * i;
+    for (const g of neighbors(c, w, h)) {
+      const j = localOf.get(g);
+      if (j === undefined) boundary = true;
+      else links[base + degree++] = j + 1;
+    }
     if (boundary) { dist[i] = 1; queue[qt] = i; qt += 1; }
   }
   while (qh < qt) {
     if (qh % 65536 === 0) p.onProgress?.(.15 + .20*qh/n);
     const i = queue[qh]; qh += 1;
     const nd = dist[i] + 1;
-    for (const g of neighbors(cells[i], w, h)) {
-      const j = localOf.get(g);
-      if (j !== undefined && dist[j] === 0) { dist[j] = nd; queue[qt] = j; qt += 1; }
+    for (let k = 4 * i; k < 4 * i + 4 && links[k]; k++) {
+      const j = links[k] - 1;
+      if (dist[j] === 0) { dist[j] = nd; queue[qt] = j; qt += 1; }
     }
   }
   // A region is 4-connected by construction, so every cell is reached; guard anyway.
@@ -323,9 +354,9 @@ function splitAtNeck(p) {
       while (stack.length) {
         if (++visited % 65536 === 0) p.onProgress?.(.35 + .15*visited/n);
         const u = stack.pop();
-        for (const g of neighbors(cells[u], w, h)) {
-          const j = localOf.get(g);
-          if (j === undefined || coreOf[j] !== -1) continue;
+        for (let k = 4 * u; k < 4 * u + 4 && links[k]; k++) {
+          const j = links[k] - 1;
+          if (coreOf[j] !== -1) continue;
           if (dist[j] <= rOpen) continue;
           coreOf[j] = comp; stack.push(j);
         }
@@ -341,12 +372,18 @@ function splitAtNeck(p) {
       if (!namesPerCore.has(c)) namesPerCore.set(c, []);
       namesPerCore.get(c).push(s);
     }
-    for (const s of seeds) {
-      const comp = coreOf[s.idx];
-      if (comp >= 0 && namesPerCore.get(comp).length === 1) {
-        for (let i = 0; i < n; i += 1) if (coreOf[i] === comp) { label[i] = s.label; heap.push(i); }
-      } else {
-        label[s.idx] = s.label; heap.push(s.idx);
+    // Label unique cores in one pass. Interior cells cannot reach
+    // unlabelled neighbours, so only the frontier needs heap entries.
+    for (const s of seeds) label[s.idx] = s.label;
+    for (let i = 0; i < n; i++) {
+      const group = namesPerCore.get(coreOf[i]);
+      if (group?.length === 1) label[i] = group[0].label;
+    }
+    for (let i = 0; i < n; i++) {
+      if (label[i] === -1) continue;
+      for (let k = 4 * i; k < 4 * i + 4 && links[k]; k++) {
+        const j = links[k] - 1;
+        if (label[j] === -1) { heap.push(i); break; }
       }
     }
   }
@@ -355,9 +392,9 @@ function splitAtNeck(p) {
     if (++flooded % 65536 === 0) p.onProgress?.(.5 + .2*flooded/n);
     const u = heap.pop();
     const lu = label[u];
-    for (const g of neighbors(cells[u], w, h)) {
-      const j = localOf.get(g);
-      if (j !== undefined && label[j] === -1) { label[j] = lu; heap.push(j); }
+    for (let k = 4 * u; k < 4 * u + 4 && links[k]; k++) {
+      const j = links[k] - 1;
+      if (label[j] === -1) { label[j] = lu; heap.push(j); }
     }
   }
 
@@ -375,20 +412,24 @@ function splitAtNeck(p) {
   // Would this part pass the neck/area rules on its own? The unnamed-space trim only REFINES a part
   // that already stands up (removes a nameless space from it); it must never turn a part the rules
   // already refuse into an accepted one, because a wrong area is worse than a blank.
+  function countCuts(part, owner) {
+    const cuts = new Map();
+    for (const c of part) {
+      const base = localOf.get(c) * 4;
+      for (let k = base; k < base + 4 && links[k]; k++) {
+        const other = label[links[k] - 1];
+        if (other !== owner) cuts.set(other, (cuts.get(other) || 0) + 1);
+      }
+    }
+    return cuts;
+  }
   const untrimmedOk = (memberCells, room, L) => {
     if (isStair(room && room.name)) return false;
     const b0 = cellsBBox(memberCells, w);
     const r0 = outlineFromRegion({ cells: memberCells, bbox: b0 }, w, box, pxPerPt);
     const a0 = pt2ToM2(outlineAreaPt2(r0), denom);
     if (a0 < minArea || a0 > maxArea) return false;
-    const edge = new Map();
-    for (const gc of memberCells) for (const g of neighbors(gc, w, h)) {
-      const gj = localOf.get(g);
-      if (gj === undefined) continue;
-      const lj = label[gj];
-      if (lj === L) continue;
-      edge.set(lj, (edge.get(lj) || 0) + 1);
-    }
+    const edge = countCuts(memberCells, L);
     for (const count of edge.values()) if (count * cellSizeM > neckMaxM + 1e-9) return false;
     return true;
   };
@@ -411,7 +452,7 @@ function splitAtNeck(p) {
       const li = localOf.get(gc);
       if (li !== undefined && dist[li] > rOpen) core.push(gc);
     }
-    const big = cellComponents(core, w, h).filter((c) => c.length * cellM2 > SPLIT_MIN_AREA_M2);
+    const big = cellComponents(core, w, h, localOf, pending).filter((c) => c.length * cellM2 > SPLIT_MIN_AREA_M2);
     if (big.length > 1 && untrimmedOk(memberCells, s.room, L)) {
       const partSet = new Set(memberCells);
       const compOf = new Map();
@@ -455,16 +496,7 @@ function splitAtNeck(p) {
     const areaM2 = pt2ToM2(areaPt2, denom);
 
     // ---- 4c. cuts to siblings, from the (possibly trimmed) cells -----------------------------
-    const cutEdges = new Map();
-    for (const gc of used) {
-      for (const g of neighbors(gc, w, h)) {
-        const gj = localOf.get(g);
-        if (gj === undefined) continue;
-        const lj = label[gj];
-        if (lj === L) continue;
-        cutEdges.set(lj, (cutEdges.get(lj) || 0) + 1);
-      }
-    }
+    const cutEdges = countCuts(used, L);
     const cuts = [...cutEdges].map(([lab, count]) => ({ label: lab, metres: count * cellSizeM }))
       .sort((a, b) => (a.label - b.label));
     const wide = cuts.find((c) => c.metres > neckMaxM + 1e-9) || null;

@@ -1481,10 +1481,11 @@ async function loadSample(which) {
     return;
   }
   try {
-    await openPlan(buf, { name: used });   // show the sample drawing before its rooms are read
+    // openPlan copies the bytes synchronously, before PDF.js transfers them.
+    const drawing = openPlan(buf, { name: used });
     setSampleCredit(which);          // and name whichever drawing this is, under its licence
     setProgress(`Reading room labels from ${used} ...`);
-    const out = await parseOne(buf, used, 0, 1);
+    const [out] = await Promise.all([parseOne(buf, used, 0, 1), drawing]);
     const r = addRooms(out.rooms);
     if (out.warnings && out.warnings.length) pushWarnings(out.warnings);
     noteDetectedUnits(out);   // one plain line: what system the SAMPLE SHEET uses

@@ -274,35 +274,34 @@ export function cellToPoint(cx, cy, box, pxPerPt) {
 // to ~2r wide and leaves every wall and every room the same size, except that the doorway is sealed.
 // It is OPT-IN (closeGaps: <pixels>, default 0 = off) so nothing that exists today changes.
 
-/**
- * Grayscale/binary box MAX (dilation by a (2r+1)x(2r+1) square) along rows then columns. Exact for a
- * square structuring element, and O(w*h) per pass regardless of r (two directional distance sweeps),
- * so a radius of 6 costs no more than a radius of 1 — important because this runs in the browser.
- * @returns {Uint8Array} a NEW grid (the input is never mutated)
- */
+// Binary square dilation. Scan contiguous rows in both passes so the
+// vertical window stays in cache even on a wide plan. Each column tracks
+// the most recent hit up to the bottom of the current window.
 function boxDilate(src, w, h, r) {
   const row = new Uint8Array(w * h);
-  const dw = new Int32Array(w);
-  for (let y = 0; y < h; y += 1) {
+  const out = new Uint8Array(w * h);
+  const lastRow = new Int32Array(w).fill(-1);
+  for (let y = 0; y < h; y++) {
     const base = y * w;
-    let last = -1e9;
-    for (let x = 0; x < w; x += 1) { if (src[base + x]) last = x; dw[x] = x - last; }
-    last = 1e9;
-    for (let x = w - 1; x >= 0; x -= 1) {
-      if (src[base + x]) last = x;
-      row[base + x] = Math.min(dw[x], last - x) <= r ? 1 : 0;
+    let end = -1;
+    for (let x = 0; x < w; x++) {
+      if (src[base + x]) {
+        const start = Math.max(end + 1, x - r);
+        end = Math.min(w - 1, x + r);
+        for (let j = start; j <= end; j++) row[base + j] = 1;
+      }
     }
   }
-  const out = new Uint8Array(w * h);
-  const dh = new Int32Array(h);
-  for (let x = 0; x < w; x += 1) {
-    let last = -1e9;
-    for (let y = 0; y < h; y += 1) { if (row[y * w + x]) last = y; dh[y] = y - last; }
-    last = 1e9;
-    for (let y = h - 1; y >= 0; y -= 1) {
-      if (row[y * w + x]) last = y;
-      out[y * w + x] = Math.min(dh[y], last - y) <= r ? 1 : 0;
+  for (let y = 0; y < h; y++) {
+    const base = y * w;
+    const target = (y - r) * w;
+    for (let x = 0; x < w; x++) {
+      if (row[base + x]) lastRow[x] = y + r;
+      if (target >= 0 && lastRow[x] >= y - r) out[target + x] = 1;
     }
+  }
+  for (let y = Math.max(0, h - r); y < h; y++) {
+    for (let x = 0; x < w; x++) if (lastRow[x] >= y) out[y * w + x] = 1;
   }
   return out;
 }
@@ -1000,6 +999,7 @@ function* traceRoomsGen(p) {
   const core = yield* extractRegionsGen(p);
   const { w, box, pxPerPt, denom, labelsPerRegion, regionByRoom, regionOf, seeds } = core;
   const results = [];
+  const outlines = new Map();
   let outlined = 0;
   for (const s of seeds) {
     const region = regionByRoom.get(s.room);
@@ -1015,7 +1015,11 @@ function* traceRoomsGen(p) {
       });
     } else {
       const labels = labelsPerRegion.get(region.key) || 0;
-      const rings = outlineFromRegion(region, w, box, pxPerPt, { simplifyTolPt: p.simplifyTolPt });
+      let rings = outlines.get(region);
+      if (!rings) {
+        rings = outlineFromRegion(region, w, box, pxPerPt, { simplifyTolPt: p.simplifyTolPt });
+        if (labels > 1) outlines.set(region, rings);
+      }
       const tracedM2 = pt2ToM2(outlineAreaPt2(rings), denom);
       const verdict = judgeTrace(tracedM2, s.room.area, labels, p.band);
       results.push({

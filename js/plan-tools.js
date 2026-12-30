@@ -1,3 +1,4 @@
+import { clearTraceCache } from './trace-task.js';
 import {wireBoundaryPick} from './boundary-pick.js';
 import { areaFromRect, dimsFromRect, round2, rectFromLabel, isPlacedRoom, DEFAULT_SCALE_DENOM } from './planview.js';
 import { polyAreaM2 } from './polyshape.js';
@@ -1094,6 +1095,7 @@ async function unloadPlan() {
   shapeTools.pendingShape = null;
   fillTools.clearUndo();          // the fill's Undo belonged to the drawing that is going away
   planAutoSetupDone.clear();       // nothing is set up on a drawing that is no longer loaded
+  clearTraceCache();
   planSetupGen++;                  // and a run still working on it stops where it stands
   if (el.planPage) el.planPage.textContent = '1';
   if (el.planPages) el.planPages.textContent = '1';
@@ -1306,6 +1308,7 @@ async function openPlan(bytes, opts) {
   // Mixed imports can contain labels in unrelated coordinate systems.
   plan.useScanLabels = !o.scanUpload || !!o.freshPlan;
   plan.freshPlan = !!o.freshPlan;
+  clearTraceCache();
   plan.drawingId = drawingIdentity(bytes);
   plan.loaded = false;               // until the viewer has really shown it (set at the end of the try)
   scaleFixUsedDrawing = undefined;   // a different drawing has its own one-click scale fix
